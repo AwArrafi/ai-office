@@ -6,7 +6,10 @@ import { Activity, Agent, fmtTime, usePoll } from "@/lib/api";
 export default function ActivityPage() {
   const agents = usePoll<Agent[]>("/agents", 10000);
   const [agentId, setAgentId] = useState("");
-  const feed = usePoll<Activity[]>(`/activity?limit=200${agentId ? `&agent_id=${agentId}` : ""}`);
+  const [taskId, setTaskId] = useState("");
+  const feed = usePoll<Activity[]>(
+    `/activity?limit=200${agentId ? `&agent_id=${agentId}` : ""}${/^\d+$/.test(taskId) ? `&task_id=${taskId}` : ""}`,
+  );
   const name = (id: number | null) => agents.data?.find((a) => a.id === id)?.name ?? "Sistem";
 
   return (
@@ -14,6 +17,16 @@ export default function ActivityPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-lg font-semibold">Activity</h2>
         <label className="ml-auto flex items-center gap-2 text-sm">
+          Task #
+          <input
+            value={taskId}
+            onChange={(e) => setTaskId(e.target.value.trim())}
+            inputMode="numeric"
+            placeholder="semua"
+            className="w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
           Agent
           <select
             value={agentId}

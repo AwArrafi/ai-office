@@ -61,6 +61,28 @@ export type Health = {
   backend: string;
   active_task_id: number | null;
   ollama: { ok: boolean; version?: string; models?: string[]; error?: string };
+  pending_approvals: number;
+  sandbox: { ok: boolean; image: string; error: string | null };
+};
+
+export type Approval = {
+  id: number;
+  task_id: number | null;
+  agent_id: number | null;
+  action_type: string;
+  action_payload: { description?: string; command?: string; code?: string };
+  status: string;
+  requested_at: string;
+  expires_at: string;
+  approved_at: string | null;
+  rejected_at: string | null;
+  note: string | null;
+};
+
+export type Usage = {
+  rows: { agent: string; provider: string; model: string; executions: number; input_tokens: number; output_tokens: number; estimated_cost: number }[];
+  total_cost: number;
+  cloud_cost: number;
 };
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {

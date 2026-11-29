@@ -31,7 +31,26 @@ export default function OfficePage() {
             )}
           </span>
         )}
+        {health.data && (
+          <span title={health.data.sandbox.error ?? undefined}>
+            Sandbox test:{" "}
+            {health.data.sandbox.ok ? (
+              <b className="text-emerald-600">siap</b>
+            ) : (
+              <b className="text-amber-600">tidak tersedia (test tidak dijalankan)</b>
+            )}
+          </span>
+        )}
       </section>
+
+      {!!health.data?.pending_approvals && (
+        <Link
+          href="/approvals"
+          className="block rounded-xl border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-200"
+        >
+          {health.data.pending_approvals} tindakan menunggu persetujuan Anda. Buka Approvals &rarr;
+        </Link>
+      )}
 
       <section>
         <h2 className="mb-3 text-lg font-semibold">Kantor</h2>

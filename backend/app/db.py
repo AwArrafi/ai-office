@@ -10,7 +10,7 @@ DEFAULT_MODEL = os.getenv("AI_OFFICE_MODEL", "qwen2.5-coder:3b")
 
 # Schema follows PRD §10, plus agents.status (real backend state for the dashboard),
 # executions.output (the agent's result) and executions.step (plan/work/review/revise/report).
-# Approvals table arrives in Phase 4.
+# approvals: Phase 4 human-approval gate (see approvals.py).
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
     id INTEGER PRIMARY KEY,
@@ -61,6 +61,19 @@ CREATE TABLE IF NOT EXISTS activity_logs (
     description TEXT NOT NULL,
     metadata TEXT,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER REFERENCES tasks(id),
+    agent_id INTEGER REFERENCES agents(id),
+    action_type TEXT NOT NULL,
+    action_payload TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Pending',
+    requested_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    approved_at TEXT,
+    rejected_at TEXT,
+    note TEXT
 );
 """
 
@@ -125,7 +138,7 @@ def init_db():
                 (name, role, desc, prompt, DEFAULT_MODEL, ts, ts),
             )
         # A restart kills in-flight work; record it honestly instead of leaving stale "In Progress" rows.
-        for row in c.execute("SELECT id, assigned_agent_id FROM tasks WHERE status IN ('In Progress', 'Under Review')").fetchall():
+        for row in c.execute("SELECT id, assigned_agent_id FROM tasks WHERE status IN ('In Progress', 'Under Review', 'Waiting Approval')").fetchall():
             set_task_status(c, row["id"], "Failed", agent_id=row["assigned_agent_id"])
         c.execute(
             "UPDATE executions SET status='Failed', completed_at=?, error_message='Dihentikan karena backend restart' "
@@ -133,3 +146,5 @@ def init_db():
             (ts,),
         )
         c.execute("UPDATE agents SET status='Idle', updated_at=? WHERE status != 'Idle'", (ts,))
+        # Nothing is waiting on an approval after a restart, so approving it later must not run anything.
+        c.execute("UPDATE approvals SET status='Expired', note='Kedaluwarsa karena backend restart' WHERE status='Pending'")

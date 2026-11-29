@@ -146,3 +146,11 @@ def test_output_problems():
     assert orchestrator.output_problems("kode biasa\nreturn True") == []
     assert len(orchestrator.output_problems("x" + ollama.TRUNCATED_NOTE)) == 1
     assert len(orchestrator.output_problems("\n".join(["a_long_repeated_line_of_code()"] * 6))) == 1
+
+
+def test_test_file_only_prepends_prior_code_for_test_only_blocks():
+    prior = ["def fib(n):\n    return [0]"]
+    own = "def fib(n):\n    return 0\n\ndef test_fib():\n    assert fib(0) == 0"
+    assert orchestrator.test_file(own, prior) == own  # redefinition must not be mixed with earlier tests
+    tests_only = "import pytest\n\ndef test_fib():\n    assert fib(1) == [0]\n\nclass TestFib:\n    pass"
+    assert orchestrator.test_file(tests_only, prior).startswith(prior[0])

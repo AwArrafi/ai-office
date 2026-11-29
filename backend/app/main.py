@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from . import agents, db, ollama, orchestrator
+from . import agents, approvals, db, ollama, orchestrator, sandbox
 
 
 @asynccontextmanager
@@ -35,7 +35,47 @@ def _get(c, table: str, id_: int):
 
 @app.get("/health")
 async def health():
-    return {"backend": "ok", "active_task_id": agents.active_task_id(), "ollama": await ollama.health()}
+    with db.conn() as c:
+        pending = c.execute("SELECT COUNT(*) FROM approvals WHERE status='Pending'").fetchone()[0]
+    return {"backend": "ok", "active_task_id": agents.active_task_id(), "ollama": await ollama.health(),
+            "pending_approvals": pending, "sandbox": await sandbox.status()}
+
+
+@app.get("/approvals")
+def list_approvals(status: str | None = None):
+    return approvals.list_approvals(status)
+
+
+def _decide(approval_id: int, approve: bool):
+    try:
+        return approvals.decide(approval_id, approve)
+    except approvals.DecisionError as e:
+        raise HTTPException(e.status_code, str(e))
+
+
+@app.post("/approvals/{approval_id}/approve")
+def approve(approval_id: int):
+    return _decide(approval_id, True)
+
+
+@app.post("/approvals/{approval_id}/reject")
+def reject(approval_id: int):
+    return _decide(approval_id, False)
+
+
+@app.get("/usage")
+def usage():
+    """Per agent/provider/model totals. Local (ollama) and sandbox runs cost Rp0; cloud arrives in Phase 5."""
+    with db.conn() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT a.name AS agent, e.provider, e.model, COUNT(*) AS executions, "
+            "COALESCE(SUM(e.input_tokens),0) AS input_tokens, COALESCE(SUM(e.output_tokens),0) AS output_tokens, "
+            "COALESCE(SUM(e.estimated_cost),0) AS estimated_cost "
+            "FROM executions e JOIN agents a ON a.id=e.agent_id GROUP BY a.name, e.provider, e.model ORDER BY a.id")]
+    cloud = [r for r in rows if r["provider"] not in ("ollama", "sandbox")]
+    return {"rows": rows,
+            "total_cost": sum(r["estimated_cost"] for r in rows),
+            "cloud_cost": sum(r["estimated_cost"] for r in cloud)}
 
 
 @app.get("/agents")
@@ -141,9 +181,10 @@ def get_instruction(task_id: int):
         task["subtasks"] = [dict(r, executions=execs(r["id"]))
                             for r in c.execute("SELECT * FROM tasks WHERE parent_task_id=? ORDER BY id", (task_id,))]
         report = next((e["output"] for e in reversed(task["executions"]) if e["step"] == "report" and e["output"]), None)
-        # The note is added at read time so it can never be dropped by the model.
-        task["report"] = f"{report}\n\n---\n{orchestrator.UNTESTED_NOTE}" if report else None
-        task["tested"] = False
+        # The note is added at read time from execution rows so it can never be dropped or overstated by the model.
+        note = orchestrator.testing_note(task["subtasks"])
+        task["report"] = f"{report}\n\n---\n{note}" if report else None
+        task["tested"] = note != orchestrator.UNTESTED_NOTE
         err = c.execute("SELECT description FROM activity_logs WHERE task_id=? AND event_type='orchestration_error' "
                         "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
         task["error"] = err["description"] if err else None
