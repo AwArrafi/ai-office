@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "-H", "127.0.0.1", "-p", "3000"],
       "port": 3000
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "web", "run", "dev", "--", "-H", "127.0.0.1", "-p", "3001"],
+      "port": 3001
     }
   ]
 }
