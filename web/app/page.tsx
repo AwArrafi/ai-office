@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ActivityLog, LeadHome, Members, TeamReports, TeamTasks } from "@/components/LeadViews";
 import OfficeView from "@/components/OfficeView";
-import { DailyReport, MyTasks, StaffHome } from "@/components/StaffViews";
+import { MyTasks, StaffHome } from "@/components/StaffViews";
 import { Login } from "@/components/Login";
 import { Logo } from "@/components/Logo";
 import { AccountMenu } from "@/components/AccountMenu";
@@ -12,7 +12,7 @@ import type { Person, Role } from "@/lib/mock";
 import { useStore } from "@/lib/store";
 import { type Profile, supabase } from "@/lib/supabase";
 
-export type View = "home" | "office" | "mytasks" | "report" | "tasks" | "reports" | "members" | "log";
+export type View = "home" | "office" | "mytasks" | "tasks" | "reports" | "members" | "log";
 
 // 20×20 stroke icons (outline style).
 const ICON = {
@@ -43,7 +43,6 @@ const MENU: Record<Role, typeof LEAD_MENU> = {
   staff: [
     { id: "home", label: "Beranda", icon: ICON.home },
     { id: "mytasks", label: "Tugas Saya", icon: ICON.tasks },
-    { id: "report", label: "Laporan Harian", icon: ICON.report },
     { id: "office", label: "Kantor 3D", icon: ICON.office },
   ],
 };
@@ -69,7 +68,7 @@ export default function Page() {
     if (!userId) return;
     supabase
       .from("profiles")
-      .select("id, name, title, role, department_id, active")
+      .select("id, name, title, role, department_id, active, gender")
       .eq("id", userId)
       .maybeSingle()
       .then(({ data }) => setProfile(data?.active ? (data as Profile) : null));
@@ -127,7 +126,7 @@ function App({ profile }: { profile: Profile }) {
                 onClick={() => setView(m.id)}
                 aria-current={view === m.id ? "page" : undefined}
                 className={`flex shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-                  view === m.id ? "bg-white text-blue-700 shadow-md shadow-blue-700/15" : "text-slate-600 hover:bg-white/60 hover:text-slate-900"
+                  view === m.id ? "bg-white text-blue-700 shadow-md shadow-blue-700/15" : "text-slate-700 hover:bg-white/60 hover:text-slate-900"
                 }`}
               >
                 <Icon d={m.icon} />
@@ -158,7 +157,6 @@ function App({ profile }: { profile: Profile }) {
           <div className="mx-auto max-w-6xl px-4 pb-10 pt-6 md:px-6">
             {view === "home" && (viewer.role === "staff" ? <StaffHome {...props} /> : <LeadHome {...props} />)}
             {view === "mytasks" && <MyTasks {...props} />}
-            {view === "report" && <DailyReport {...props} />}
             {view === "tasks" && <TeamTasks {...props} />}
             {view === "reports" && <TeamReports {...props} />}
             {view === "members" && <Members {...props} />}

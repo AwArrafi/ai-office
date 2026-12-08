@@ -1,7 +1,7 @@
 // Shared types and rules for tasks, daily reports and desks. Data itself comes from Supabase (lib/store.ts).
 
 export type Role = "kadiv" | "kadep" | "staff";
-export type Person = { id: string; name: string; role: Role; title: string; department_id: number | null };
+export type Person = { id: string; name: string; role: Role; title: string; department_id: number | null; gender: "l" | "p" };
 export type TaskStatus = "Belum mulai" | "Dikerjakan" | "Selesai" | "Terkendala";
 // A task can run for many days; the kadep/kadiv sets the deadline. Progress and status follow the latest daily update.
 export type Task = {
@@ -10,14 +10,19 @@ export type Task = {
   title: string;
   description: string;
   created: string;
-  due: string;
+  due: string; // NO_DUE for a side task no leader has given a deadline yet
   status: TaskStatus;
   progress: number;
+  side: boolean; // added by the member themself, not assigned
 };
+// Far-future stand-in for "no deadline": never late, sorts last, no null checks at every comparison.
+export const NO_DUE = "9999-12-31";
 // One entry per task per workday: what was done, where it stands.
-export type TaskUpdate = { id: number; task: number; date: string; note: string; progress: number; status: TaskStatus };
-// The day's report: the task updates of that day plus an optional general note. aiQueued: waiting for the AI worker (Phase 3).
-export type Report = { id: number; person: string; date: string; note: string; aiQueued: boolean };
+// aiAssisted: the member used the AI's wording suggestion for this note.
+export type TaskUpdate = { id: number; task: number; date: string; note: string; progress: number; status: TaskStatus; aiAssisted: boolean };
+// The day's report: the task updates of that day plus an optional general note.
+// aiDraft: the AI's tidy version (a draft); finalText: that draft after the member checked and edited it.
+export type Report = { id: number; person: string; date: string; note: string; aiDraft: string | null; finalText: string | null };
 export type DeskState = "late" | "soon" | "ok";
 
 export const DAY = 86_400_000;
@@ -54,7 +59,7 @@ export function reportLines(report: Report, all: TaskUpdate[], allTasks: Task[])
   const mine = allTasks.filter((t) => t.assignee === report.person).map((t) => t.id);
   const lines = all
     .filter((u) => u.date === report.date && mine.includes(u.task))
-    .map((u) => `${allTasks.find((t) => t.id === u.task)!.title} (${u.progress}%, ${u.status}): ${u.note}`);
+    .map((u) => `${allTasks.find((t) => t.id === u.task)!.title} (${u.progress}%, ${u.status}): ${u.note}${u.aiAssisted ? " ✦ dibantu AI" : ""}`);
   return report.note ? [...lines, `Catatan: ${report.note}`] : lines;
 }
 

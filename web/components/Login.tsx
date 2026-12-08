@@ -34,7 +34,7 @@ export function Login() {
             <h1 className="text-2xl font-bold text-blue-950">
               AI<span className="text-sky-600">·</span>Office
             </h1>
-            <p className="text-sm text-slate-600">Masuk dengan akun dari pimpinanmu</p>
+            <p className="text-sm text-slate-700">Masuk dengan akun dari pimpinanmu</p>
           </div>
         </div>
 
@@ -66,7 +66,7 @@ export function Login() {
         {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
         <button className={`${btnCls} w-full py-2.5`} disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}</button>
-        <p className="text-center text-xs text-slate-600">Lupa password? Minta pimpinan untuk meresetnya.</p>
+        <p className="text-center text-xs text-slate-700">Lupa password? Minta pimpinan untuk meresetnya.</p>
       </form>
     </div>
   );

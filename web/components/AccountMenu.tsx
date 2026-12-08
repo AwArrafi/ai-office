@@ -34,7 +34,7 @@ export function AccountMenu({ person, place }: { person: Person; place: string }
         <Avatar person={person} size="sm" />
         <span className="leading-tight">
           <span className="block text-sm font-semibold text-blue-950">{person.name}</span>
-          <span className="block text-[11px] text-slate-600">{ROLE_LABEL[person.role]}</span>
+          <span className="block text-xs text-slate-700">{ROLE_LABEL[person.role]}</span>
         </span>
         <svg viewBox="0 0 20 20" className={`h-4 w-4 text-blue-700 transition ${open ? "rotate-180" : ""}`} fill="currentColor" aria-hidden>
           <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" />
@@ -50,7 +50,7 @@ export function AccountMenu({ person, place }: { person: Person; place: string }
             <Avatar person={person} />
             <div className="min-w-0 leading-tight">
               <div className="truncate font-semibold text-blue-950">{person.name}</div>
-              <div className="truncate text-xs text-slate-600">{person.title || ROLE_LABEL[person.role]}{place && ` · ${place}`}</div>
+              <div className="truncate text-xs text-slate-700">{person.title || ROLE_LABEL[person.role]}{place && ` · ${place}`}</div>
             </div>
           </div>
           <div className="my-1 h-px bg-slate-900/5" />

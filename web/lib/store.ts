@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Person, Report, Role, Task, TaskStatus, TaskUpdate } from "./mock";
+import { NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
 import { supabase } from "./supabase";
 
-export type DailyEntry = { task: number; note: string; progress: number; status: TaskStatus };
+export type DailyEntry = { task: number; note: string; progress: number; status: TaskStatus; aiAssisted?: boolean };
 export type Department = { id: number; name: string };
+export type TaskLink = { id: number; task_id: number; title: string; url: string; added_by: string; created_at: string };
 export type LogEntry = { id: number; actor: string | null; subject: string | null; action: string; object_id: number | null; detail: Record<string, unknown>; created_at: string };
-export type NewMember = { name: string; title: string; role: Role; department_id: number | null; username: string; password: string };
+export type AiJob = { id: number; target: string; period_start: string; period_end: string; status: string; result: string | null; error: string | null; created_at: string };
+export type NewMember = { name: string; title: string; role: Role; gender: "l" | "p"; department_id: number | null; username: string; password: string };
 
 // Keep progress and status consistent: done means 100%, 100% means done. (The database trigger does the same.)
 export function normalize(e: DailyEntry): DailyEntry {
@@ -15,7 +17,7 @@ export function normalize(e: DailyEntry): DailyEntry {
   return e;
 }
 
-type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[] };
+type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[] };
 type PgError = { message: string; code?: string } | null;
 
 const friendly = (e: { message: string; code?: string }) =>
@@ -40,24 +42,28 @@ export function useStore() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [dir, tasks, updates, reports, departments, logs] = await Promise.all([
+    const [dir, tasks, updates, reports, departments, logs, recaps, links] = await Promise.all([
       supabase.rpc("directory"),
-      supabase.from("tasks").select("id, title, description, assignee, start_date, due, status, progress"),
-      supabase.from("task_updates").select("id, task_id, date, note, progress, status"),
-      supabase.from("daily_reports").select("id, staff_id, date, note"),
+      supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress"),
+      supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted"),
+      supabase.from("daily_reports").select("id, staff_id, date, note, ai_draft, final_text"),
       supabase.from("departments").select("id, name").order("id"),
       supabase.from("activity_logs").select("id, actor, subject, action, object_id, detail, created_at").order("created_at", { ascending: false }).limit(300),
+      supabase.from("ai_jobs").select("id, target, period_start, period_end, status, result, error, created_at").eq("kind", "rekap_anggota").order("created_at", { ascending: false }).limit(100),
+      supabase.from("task_links").select("id, task_id, title, url, added_by, created_at").order("created_at"),
     ]);
-    const failed = [dir, tasks, updates, reports, departments, logs].find((r) => r.error)?.error;
+    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
     setError("");
     setData({
       people: dir.data as Person[],
-      tasks: tasks.data!.map((t) => ({ ...t, created: t.start_date }) as Task),
-      updates: updates.data!.map((u) => ({ ...u, task: u.task_id }) as TaskUpdate),
-      reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note, aiQueued: false })),
+      tasks: tasks.data!.map(({ created_by, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee }) as Task),
+      updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted }) as TaskUpdate),
+      reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note, aiDraft: r.ai_draft, finalText: r.final_text })),
       departments: departments.data as Department[],
       logs: logs.data as LogEntry[],
+      recaps: recaps.data as AiJob[],
+      links: links.data as TaskLink[],
     });
   }, []);
 
@@ -84,21 +90,47 @@ export function useStore() {
     reports: data?.reports ?? [],
     departments: data?.departments ?? [],
     logs: data?.logs ?? [],
+    recaps: data?.recaps ?? [],
+    links: data?.links ?? [],
     reload: load,
     addTask: (t: Pick<Task, "title" | "assignee" | "due" | "description">) => run(supabase.from("tasks").insert(t)),
+    // Work nobody assigned: the member adds it for themself, without a deadline. Returns the new task id.
+    addSideTask: async (title: string, me: string): Promise<{ error: string | null; id?: number }> => {
+      const { data, error } = await supabase.from("tasks").insert({ title, assignee: me, due: null }).select("id").single();
+      if (error) return { error: friendly(error) };
+      await load();
+      return { error: null, id: data.id };
+    },
     // RLS lets only the kadiv, or the kadep of the assignee's department, change it.
     setDue: (id: number, due: string) => run(supabase.from("tasks").update({ due }).eq("id", id)),
-    // Today's report: one update per task (saving again replaces today's), plus the general note.
-    saveDaily: async (entries: DailyEntry[], note: string) => {
-      const rows = entries.map(normalize).map((e) => ({ task_id: e.task, note: e.note, progress: e.progress, status: e.status }));
-      const u = await supabase.from("task_updates").upsert(rows, { onConflict: "task_id,date" });
+    // Today's progress on one task (saving again replaces today's).
+    saveUpdate: async (entry: DailyEntry) => {
+      const e = normalize(entry);
+      const u = await supabase.from("task_updates").upsert({ task_id: e.task, note: e.note, progress: e.progress, status: e.status, ai_assisted: !!e.aiAssisted }, { onConflict: "task_id,date" });
       if (u.error) return friendly(u.error);
-      return run(supabase.from("daily_reports").upsert({ note }, { onConflict: "staff_id,date" }));
+      // Make sure today's report row exists (leaders see who reported); keeps it if it is already there.
+      return run(supabase.from("daily_reports").upsert({ note: "" }, { onConflict: "staff_id,date", ignoreDuplicates: true }));
     },
+    // RLS: the assignee or their leader; only http(s) links are accepted.
+    addLink: (task_id: number, title: string, url: string) => run(supabase.from("task_links").insert({ task_id, title, url })),
+    removeLink: (id: number) => run(supabase.from("task_links").delete().eq("id", id)),
     addDepartment: (name: string) => run(supabase.from("departments").insert({ name })),
     setActive: (id: string, active: boolean) => run(supabase.from("profiles").update({ active }).eq("id", id)),
     addMember: async (m: NewMember) => after(await api("/api/members", m)),
     resetPassword: (id: string, password: string) => api("/api/members/password", { id, password }),
+    // AI (Phase 3): the server masks names, calls the model and stores the result as a draft.
+    recap: async (target: string, days: 7 | 30) => after(await api("/api/ai/recap", { target, days })),
+    // Better wording for a note being written; nothing is saved until the member uses it and saves the report.
+    polish: async (task: number, note: string): Promise<{ error: string | null; text?: string }> => {
+      const { data } = await supabase.auth.getSession();
+      const res = await fetch("/api/ai/polish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+        body: JSON.stringify({ task, note }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; text?: string };
+      return res.ok && body.text ? { error: null, text: body.text } : { error: body.error ?? `Gagal (${res.status}).` };
+    },
   };
 }
 

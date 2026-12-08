@@ -18,6 +18,7 @@ export type Profile = {
   name: string;
   title: string;
   role: "kadiv" | "kadep" | "staff";
+  gender: "l" | "p";
   department_id: number | null;
   active: boolean;
 };

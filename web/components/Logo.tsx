@@ -26,7 +26,7 @@ export function Logo({ sub }: { sub: string }) {
         <div className="font-display text-[15px] font-bold tracking-tight text-blue-950">
           AI<span className="text-sky-600">·</span>Office
         </div>
-        <div className="text-xs text-slate-600">{sub}</div>
+        <div className="text-xs text-slate-700">{sub}</div>
       </div>
     </div>
   );

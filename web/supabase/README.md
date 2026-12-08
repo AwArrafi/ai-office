@@ -1,24 +1,31 @@
-# Supabase (Phase 1)
+# Supabase
 
 Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Office v2. Acuannya `docs/PRD-v2.md` v2.1.
 
-- `migrations/20261203000000_init.sql`: tabel, aturan akses per peran, dan trigger (progres tugas mengikuti laporan harian, log aktivitas).
+- `migrations/`: jalankan berurutan sesuai nama file.
+  - `20261203000000_init.sql`: tabel, aturan akses per peran, dan trigger (progres tugas mengikuti laporan harian, log aktivitas).
+  - `20261203010000_phase2.sql`: daftar nama untuk kantor 3D.
+  - `20261207000000_gender.sql`: jenis kelamin (figur 3D).
+  - `20261207010000_side_tasks.sql`: staff boleh menambah tugas sampingan untuk dirinya sendiri, tanpa tenggat.
+  - `20261207020000_ai_assist.sql`: tanda "kalimat dibantu AI" di catatan progres + jenis job `perbaiki_catatan`.
+  - `20261208000000_task_links.sql`: lampiran link per tugas (hanya http/https), ditambah oleh staff pemilik tugas atau pimpinannya.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)
 
-Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 55 cek lulus.
+Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 81 cek lulus.
 
 - **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemennya sendiri. Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
-- **Staff** hanya melihat miliknya sendiri. Dia tidak bisa membuat tugas, mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.
+- **Staff** hanya melihat miliknya sendiri. Dia hanya bisa membuat tugas sampingan untuk dirinya sendiri (mulai hari ini, tanpa tenggat); dia tidak bisa mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.
 - **Kadiv** melihat dan mengatur semuanya.
 - Akun yang dinonaktifkan tidak melihat apa pun. Pengunjung tanpa login ditolak.
+- **Lampiran link** hanya terlihat oleh yang boleh melihat tugasnya. Staff menambah di tugasnya sendiri; pimpinan di tugas staffnya. Link tidak bisa diedit (hapus lalu tambah lagi), dan tambah/hapus tercatat di log.
 - Job AI tidak bisa dipakai untuk "menyelundupkan" laporan orang yang tidak boleh dilihat peminta.
 
 ## Setup di Supabase (dilakukan user)
 
 1. Buat project gratis di supabase.com. Region: Singapore (terdekat).
-2. Di **SQL Editor**, jalankan isi `migrations/20261203000000_init.sql` sekali.
+2. Di **SQL Editor**, jalankan isi setiap file di `migrations/` sekali, berurutan.
 3. Di **Authentication → Sign In / Providers**, matikan "Allow new users to sign up" (akun hanya dibuat pimpinan).
 4. Buat akun Kadiv pertama: **Authentication → Users → Add user** (email + password). Lalu jalankan di SQL Editor dengan id user tadi:
    ```sql
@@ -27,7 +34,7 @@ Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Dat
 5. Isi `web/.env.local` (file ini tidak masuk git) dari **Project Settings → API**:
    ```
    NEXT_PUBLIC_SUPABASE_URL=...
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=...
    SUPABASE_SERVICE_ROLE_KEY=...   # rahasia: hanya dipakai di server, jangan pernah di kode browser
    ```
    Nanti di Vercel, isi tiga variabel yang sama di Environment Variables. API key OpenRouter menyusul di Phase 3.

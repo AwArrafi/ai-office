@@ -74,14 +74,21 @@ select t.ok(t.n('select * from tasks') = 3, 'staff sees only their own 3 tasks')
 select t.ok(t.affected('update tasks set due = due + 30') = 0, 'staff cannot change deadlines');
 select t.ok(t.affected('update tasks set progress = 100') = 0, 'staff cannot set progress directly');
 select t.refused($$insert into tasks (title, assignee, due) values ('X', auth.uid(), app.today() + 1)$$, 'staff creates a task');
+select t.ok(t.affected($$insert into tasks (title, assignee) values ('Bantu pasang printer', auth.uid())$$) = 1, 'staff adds a side task for themself (no deadline)');
+select t.refused($$insert into tasks (title, assignee) values ('X', '00000000-0000-0000-0000-0000000000a2')$$, 'staff adds a side task for a colleague');
+select t.refused($$insert into tasks (title, assignee, start_date) values ('X', auth.uid(), app.today() - 10)$$, 'staff back-dates a side task');
+select t.ok(t.affected($$update tasks set due = app.today() + 3 where title = 'Bantu pasang printer'$$) = 0, 'staff cannot give their side task a deadline');
+select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) select id, 'Printer terpasang', 50, 'Dikerjakan' from tasks where title = 'Bantu pasang printer'$$) = 1, 'staff reports progress on their side task');
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Mulai kerja', 40, 'Dikerjakan')$$) = 1, 'staff reports progress on their task');
 select t.ok((select progress = 40 and status = 'Dikerjakan' from tasks where id = 1), 'task follows the daily update');
+select t.ok(t.affected($$update task_updates set note = 'Mulai mengerjakan', ai_assisted = true where task_id = 1$$) = 1, 'staff saves an AI-assisted note');
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Revisi', 60, 'Dikerjakan')
   on conflict (task_id, date) do update set note = excluded.note, progress = excluded.progress$$) = 1, 'saving again the same day replaces today''s update');
 select t.ok((select count(*) = 1 and max(progress) = 60 from task_updates where task_id = 1), 'still one update for today, now 60%');
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Lewat API', 70, 'Dikerjakan')
   on conflict (task_id, date) do update set task_id = excluded.task_id, note = excluded.note, progress = excluded.progress, status = excluded.status$$) = 1, 'API-style upsert (all columns) works for the assignee');
 select t.ok(t.n('select * from public.directory()') = 7, 'staff sees the office directory (names only)');
+select t.ok(t.n($$select * from public.directory() where gender = 'l'$$) = 7, 'directory includes gender (defaults to l)');
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (4, 'Beres', 50, 'Selesai')$$) = 1, 'staff marks a task done');
 select t.ok((select progress = 100 and status = 'Selesai' from tasks where id = 4), 'done means 100%');
 select t.refused($$insert into task_updates (task_id, note, progress, status) values (2, 'X', 10, 'Dikerjakan')$$, 'staff reports on someone else''s task');
@@ -89,12 +96,21 @@ select t.refused($$insert into task_updates (task_id, date, note, progress, stat
 select t.refused($$insert into task_updates (task_id, note, progress, status) values (1, '  ', 10, 'Dikerjakan')$$, 'empty progress note');
 select t.ok(t.affected($$insert into daily_reports (note) values ('Rapat jam 10')$$) = 1, 'staff sends today''s report');
 select t.refused($$update daily_reports set ai_draft = 'palsu'$$, 'staff writes the AI draft themself');
+select t.ok(t.affected($$update daily_reports set final_text = 'Versi yang sudah dicek' where date = app.today()$$) = 1, 'staff saves their checked version of the AI draft');
 select t.refused($$insert into daily_reports (staff_id, note) values ('00000000-0000-0000-0000-0000000000a2', 'X')$$, 'staff sends a report for someone else');
 select t.ok(t.affected($$insert into ai_jobs (kind, target, report_id) select 'rapikan_laporan', auth.uid(), id from daily_reports$$) = 1, 'staff asks AI to tidy their report');
 select t.refused($$insert into ai_jobs (kind, target, period_start, period_end) values ('rekap_anggota', '00000000-0000-0000-0000-0000000000a2', app.today() - 7, app.today())$$, 'staff asks a recap of a colleague');
+select t.ok(t.affected($$insert into ai_jobs (kind, target) values ('perbaiki_catatan', auth.uid())$$) = 1, 'staff asks AI help with their own note');
+select t.refused($$insert into ai_jobs (kind, target) values ('perbaiki_catatan', '00000000-0000-0000-0000-0000000000a2')$$, 'staff asks AI help in a colleague''s name');
 select t.refused($$update ai_jobs set status = 'selesai', result = 'palsu'$$, 'staff writes an AI result');
 select t.refused($$insert into activity_logs (action, object_type) values ('palsu', 'x')$$, 'staff writes the activity log');
 select t.ok(t.n($$select * from activity_logs where action = 'laporan_dikirim'$$) = 1, 'report submission is logged and visible to the staff');
+select t.ok(t.affected($$insert into task_links (task_id, title, url) values (1, 'Laporan AP', 'https://drive.google.com/x')$$) = 1, 'staff attaches a link to their task');
+select t.refused($$insert into task_links (task_id, title, url) values (1, 'X', 'javascript:alert(1)')$$, 'staff stores a javascript: link');
+select t.refused($$insert into task_links (task_id, title, url) values (2, 'X', 'https://x.com')$$, 'staff attaches a link to someone else''s task');
+select t.refused($$insert into task_links (task_id, title, url, added_by) values (1, 'X', 'https://x.com', '00000000-0000-0000-0000-0000000000a2')$$, 'staff adds a link in a colleague''s name');
+select t.refused($$update task_links set url = 'https://jahat.com'$$, 'staff edits a link');
+select t.ok(t.n($$select * from activity_logs where action = 'lampiran_ditambah'$$) = 1, 'adding a link is logged');
 
 -- ------------------------------------------------ staff A2 (same department, other person)
 \set who :staffA2
@@ -103,6 +119,7 @@ set role authenticated;
 select t.ok(t.n('select * from daily_reports') = 0, 'staff cannot read a colleague''s report');
 select t.ok(t.n('select * from task_updates') = 0, 'staff cannot read a colleague''s progress');
 select t.ok(t.n('select * from activity_logs where subject <> auth.uid()') = 0, 'staff cannot read a colleague''s activity');
+select t.ok(t.n('select * from task_links') = 0, 'staff cannot read a colleague''s links');
 
 -- ------------------------------------------------ kadep B (other department)
 \set who :kadepB
@@ -110,6 +127,7 @@ reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from daily_reports') = 0, 'kadep B cannot read department A reports');
 select t.ok(t.n('select * from task_updates') = 0, 'kadep B cannot read department A progress');
+select t.ok(t.n('select * from task_links') = 0 and t.affected('delete from task_links') = 0, 'kadep B cannot read or remove department A links');
 select t.ok(t.n('select * from profiles') = 2, 'kadep B sees only their own department');
 select t.refused($$insert into ai_jobs (kind, target, period_start, period_end) values ('rekap_anggota', '00000000-0000-0000-0000-0000000000a1', app.today() - 7, app.today())$$, 'kadep B asks a recap of department A staff');
 -- Report id 1 belongs to staff A1; pointing a job for B1 at it would leak it through the AI result.
@@ -120,7 +138,11 @@ select t.refused($$insert into ai_jobs (kind, target, report_id) values ('rapika
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from daily_reports') = 1, 'kadep reads their staff''s report');
-select t.ok(t.n('select * from task_updates') = 2, 'kadep reads their staff''s progress');
+select t.ok(t.n('select * from task_updates') = 3, 'kadep reads their staff''s progress (incl. a side task)');
+select t.ok(t.n('select * from task_links') = 1, 'kadep sees their staff''s links');
+select t.ok(t.affected($$insert into task_links (task_id, title, url) values (1, 'Catatan kadep', 'http://intranet/doc')$$) = 1, 'kadep attaches a link to their staff''s task');
+select t.ok(t.affected($$delete from task_links where title = 'Laporan AP'$$) = 1, 'kadep removes a staff link');
+select t.ok(t.n($$select * from activity_logs where action = 'lampiran_dihapus'$$) = 1, 'removing a link is logged');
 select t.ok(t.affected($$insert into ai_jobs (kind, target, period_start, period_end) values ('rekap_anggota', '00000000-0000-0000-0000-0000000000a1', app.today() - 7, app.today())$$) = 1, 'kadep asks a recap of their staff');
 select t.ok(t.affected($$update profiles set active = false where id = '00000000-0000-0000-0000-0000000000a2'$$) = 1, 'kadep deactivates a staff member');
 
@@ -135,7 +157,7 @@ select t.ok(t.n('select * from public.directory()') = 0, 'a deactivated account 
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from profiles') = 7, 'kadiv sees everyone');
-select t.ok(t.n('select * from tasks') = 5, 'kadiv sees every task');
+select t.ok(t.n('select * from tasks') = 6, 'kadiv sees every task (incl. a side task)');
 select t.ok(t.affected('update tasks set due = due + 1 where id = 3') = 1, 'kadiv moves the kadep''s deadline');
 select t.ok(t.n($$select * from activity_logs where action in ('tenggat_diubah', 'status_diubah', 'tugas_dibuat', 'anggota_ditambah', 'anggota_dinonaktifkan', 'ai_diminta')$$) >= 6, 'deadline, status, task, member and AI events are logged');
 

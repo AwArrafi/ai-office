@@ -11,6 +11,7 @@ export async function POST(req: Request) {
   const role = b.role;
   const username = String(b.username ?? "").trim().toLowerCase();
   const password = String(b.password ?? "");
+  const gender = b.gender === "p" ? "p" : "l";
 
   if (!name || name.length > 80 || title.length > 80) return fail(400, "Nama wajib diisi (maks. 80 huruf).");
   if (!/^[a-z0-9._-]{3,30}$/.test(username)) return fail(400, "Username 3–30 karakter: huruf kecil, angka, titik, minus, atau garis bawah.");
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   const created = await a.auth.admin.createUser({ email: toEmail(username), password, email_confirm: true });
   if (created.error) return fail(400, created.error.code === "email_exists" ? "Username sudah dipakai." : created.error.message);
 
-  const inserted = await c.db.from("profiles").insert({ id: created.data.user.id, name, title, role, department_id });
+  const inserted = await c.db.from("profiles").insert({ id: created.data.user.id, name, title, role, department_id, gender });
   if (inserted.error) {
     await a.auth.admin.deleteUser(created.data.user.id); // no orphan login without a profile
     return fail(403, inserted.error.code === "42501" ? "Kamu tidak boleh menambah anggota ke departemen itu." : inserted.error.message);

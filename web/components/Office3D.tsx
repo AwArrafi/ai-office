@@ -536,15 +536,16 @@ function Figure({ person, z }: { person: Person; z: number }) {
   });
   const shirt = SHIRT[person.role];
   const hair = HAIR[seed % HAIR.length];
-  const longHair = seed % 3 === 0;
+  const woman = person.gender === "p";
+  const lower = woman ? "#5d4a66" : C.trousers; // skirt or trousers
   return (
     <group position={[0, 0, z]}>
       {/* legs */}
-      <Block size={[0.5, 0.16, 0.34]} position={[0, 0.6, 0]} color={C.trousers} round={0.05} />
+      <Block size={[0.5, 0.16, 0.34]} position={[0, 0.6, 0]} color={lower} round={0.05} />
       {[-1, 1].map((sx) => (
         <group key={sx}>
-          <Block size={[0.2, 0.17, 0.42]} position={[sx * 0.13, 0.6, 0.22]} color={C.trousers} round={0.05} />
-          <Block size={[0.18, 0.42, 0.18]} position={[sx * 0.13, 0.33, 0.42]} color={C.trousers} round={0.05} />
+          <Block size={[0.2, 0.17, 0.42]} position={[sx * 0.13, 0.6, 0.22]} color={lower} round={0.05} />
+          <Block size={[0.18, 0.42, 0.18]} position={[sx * 0.13, 0.33, 0.42]} color={woman ? C.skin : C.trousers} round={0.05} />
           <Block size={[0.19, 0.1, 0.3]} position={[sx * 0.13, 0.08, 0.48]} color={C.shoes} round={0.04} />
         </group>
       ))}
@@ -570,10 +571,17 @@ function Figure({ person, z }: { person: Person; z: number }) {
             <Oval scale={[0.05, 0.02, 0.01]} position={[sx * 0.17, 0.23, 0.255]} color="#d59a80" />
           </group>
         ))}
-        <Oval scale={[0.045, 0.012, 0.01]} position={[0, 0.2, 0.28]} color="#895d4c" />
+        <Oval scale={[0.045, 0.012, 0.01]} position={[0, 0.2, 0.28]} color={woman ? "#c4505a" : "#895d4c"} />
         {/* hair: a cap pushed up and back so the face stays clear */}
         <Oval scale={[0.35, 0.28, 0.3]} position={[0, 0.39, -0.04]} color={hair} />
-        {longHair && <Block size={[0.6, 0.45, 0.2]} position={[0, 0.2, -0.17]} color={hair} round={0.09} />}
+        {woman && (
+          <>
+            <Block size={[0.6, 0.55, 0.2]} position={[0, 0.17, -0.17]} color={hair} round={0.09} />
+            {[-1, 1].map((sx) => (
+              <Block key={sx} size={[0.1, 0.42, 0.22]} position={[sx * 0.31, 0.2, -0.02]} color={hair} round={0.05} />
+            ))}
+          </>
+        )}
       </group>
     </group>
   );
