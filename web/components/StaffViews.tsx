@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import type { View } from "@/app/page";
-import { type Person, STATUSES, type Task, type TaskStatus, deskState, latestUpdate, today, updatedToday } from "@/lib/mock";
+import { type Person, STATUSES, type Task, type TaskStatus, dayOff, deskState, latestUpdate, today, updatedToday } from "@/lib/mock";
 import { type DailyEntry, type Store, normalize } from "@/lib/store";
 import {
-  AiBadge, Card, Chip, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge,
+  Card, Chip, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge,
   btnCls, btnGhostCls, fmtDate, inputCls, selectCls,
 } from "./ui";
 import { TaskLinks } from "./TaskLinks";
+import { AbsenceCard } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
 
@@ -17,12 +18,19 @@ export function StaffHome({ store, viewer, go }: Props) {
   const open = mine.filter((t) => t.status !== "Selesai").sort((a, b) => a.due.localeCompare(b.due));
   const late = open.filter((t) => t.due < today).length;
   const pending = open.filter((t) => !updatedToday(t.id, store.updates)).length;
+  const free = dayOff(viewer.id, today, store.off);
 
   return (
     <>
       <PageHeader title={`Halo, ${viewer.name} 👋`} desc={new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })} />
 
-      {pending > 0 && (
+      {free && pending > 0 && (
+        <Card className="mb-5 p-4">
+          <div className="font-semibold text-blue-950">Hari ini: {free}</div>
+          <div className="text-sm text-slate-700">Tidak wajib lapor. Kalau tetap sempat mengerjakan, laporan tetap boleh diisi.</div>
+        </Card>
+      )}
+      {!free && pending > 0 && (
         <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-amber-200/80 bg-amber-50/80! p-4">
           <div>
             <div className="font-semibold text-amber-900">{pending} tugas belum dilaporkan hari ini</div>
@@ -68,6 +76,7 @@ export function StaffHome({ store, viewer, go }: Props) {
           <p className="my-4 text-sm font-medium"><StateDot state={deskState(viewer.id, store.tasks)} label /></p>
           <button className={`${btnCls} mt-auto`} onClick={() => go("office")}>Masuk kantor →</button>
         </Card>
+        <div className="lg:col-span-3"><AbsenceCard store={store} viewer={viewer} people={[viewer]} /></div>
       </div>
     </>
   );
@@ -120,7 +129,7 @@ export function MyTasks({ store, viewer }: Props) {
               </div>
               <div className="mt-3 max-w-md"><Progress value={t.progress} /></div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <UpdateBadge task={t} updates={store.updates} />
+                <UpdateBadge task={t} updates={store.updates} off={store.off} />
                 <div className="flex gap-2">
                   <button className={btnGhostCls} aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>
                     {openId === t.id ? "Tutup riwayat" : "Riwayat"}
@@ -187,27 +196,17 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
   const [entry, setEntry] = useState<DailyEntry>({
     task: t.id,
     note: last?.date === today ? last.note : "",
-    aiAssisted: last?.date === today && last.aiAssisted,
     progress: t.progress,
     status: t.status === "Belum mulai" ? "Dikerjakan" : t.status,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [suggestion, setSuggestion] = useState("");
-  const [polishing, setPolishing] = useState(false);
   const set = (patch: Partial<DailyEntry>) => setEntry((e) => normalize({ ...e, ...patch }));
-  const polish = async () => {
-    setPolishing(true);
-    const r = await store.polish(t.id, entry.note.trim());
-    setPolishing(false);
-    setError(r.error ?? "");
-    setSuggestion(r.text ?? "");
-  };
 
   return (
     <>
       <button className="mb-3 text-sm font-semibold text-blue-700 hover:underline" onClick={onDone}>← Tugas Saya</button>
-      <PageHeader title="Lapor progres" desc={`${fmtDate(today)} · tulis apa adanya, nanti AI yang merapikan (hasilnya tetap bisa kamu edit).`} />
+      <PageHeader title="Lapor progres" desc={`${fmtDate(today)} · tulis singkat apa yang dikerjakan hari ini.`} />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card className="p-5">
           <div className="mb-4">
@@ -244,25 +243,6 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
                 className={`${inputCls} mt-1`}
               />
             </label>
-            <div className="-mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" className={`${btnGhostCls} px-2.5 py-1 text-xs`} disabled={!entry.note.trim() || polishing} onClick={polish}>
-                {polishing ? "AI sedang menulis…" : "✦ Perbaiki kalimat"}
-              </button>
-              {entry.aiAssisted && <AiBadge label="Kalimat dibantu AI" />}
-            </div>
-            {suggestion && (
-              <div className="space-y-2 rounded-2xl bg-violet-50/80 p-4">
-                <AiBadge label="Saran AI" />
-                <p className="whitespace-pre-line text-sm text-slate-800">{suggestion}</p>
-                <div className="flex gap-2">
-                  <button type="button" className={`${btnCls} px-3 py-1.5 text-xs`} onClick={() => { set({ note: suggestion, aiAssisted: true }); setSuggestion(""); }}>
-                    Pakai ini
-                  </button>
-                  <button type="button" className={`${btnGhostCls} px-3 py-1.5 text-xs`} onClick={() => setSuggestion("")}>Abaikan</button>
-                </div>
-                <p className="text-xs text-slate-700">Cek dulu: AI bisa salah tangkap. Setelah dipakai, kamu masih bisa mengeditnya.</p>
-              </div>
-            )}
             <div className="grid gap-3 sm:grid-cols-[180px_1fr] sm:items-end">
               <label className="text-sm font-medium">
                 Status

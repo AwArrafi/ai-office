@@ -64,6 +64,9 @@ select t.refused('update tasks set created_by = auth.uid() where id = 1', 'kadep
 select t.ok(t.affected($$insert into profiles (id, name, role, department_id) values ('00000000-0000-0000-0000-0000000000a3', 'Baru', 'staff', 1)$$) = 1, 'kadep adds staff to their department');
 select t.refused($$insert into profiles (id, name, role, department_id) values ('00000000-0000-0000-0000-0000000000a3', 'X', 'kadep', 1)$$, 'kadep adds another kadep');
 select t.ok(t.affected('update profiles set role = ''kadiv'', department_id = null where id = auth.uid()') = 0, 'kadep cannot promote themself');
+select t.ok(t.affected($$insert into holidays (date, name) values ('2026-12-25', 'Natal')$$) = 1, 'kadep adds an office holiday');
+select t.ok(t.affected($$insert into absences (person, start_date, end_date, kind) values ('00000000-0000-0000-0000-0000000000a1', app.today() - 3, app.today() - 2, 'sakit')$$) = 1, 'kadep records sick leave for their staff');
+select t.refused($$insert into absences (person, start_date, end_date, kind) values ('00000000-0000-0000-0000-0000000000b1', app.today(), app.today(), 'izin')$$, 'kadep records leave for department B staff');
 
 -- ------------------------------------------------ staff A1
 \set who :staffA1
@@ -89,6 +92,11 @@ select t.ok(t.affected($$insert into task_updates (task_id, note, progress, stat
   on conflict (task_id, date) do update set task_id = excluded.task_id, note = excluded.note, progress = excluded.progress, status = excluded.status$$) = 1, 'API-style upsert (all columns) works for the assignee');
 select t.ok(t.n('select * from public.directory()') = 7, 'staff sees the office directory (names only)');
 select t.ok(t.n($$select * from public.directory() where gender = 'l'$$) = 7, 'directory includes gender (defaults to l)');
+select public.set_my_look('pria-kacamata');
+select t.ok(t.n($$select * from public.directory() where look is not null$$) = 1
+  and t.n($$select * from public.directory() where look = 'pria-kacamata' and id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'staff picks their own look; nobody else''s changes');
+select t.refused($$select public.set_my_look('alien')$$, 'unknown look template');
+select t.refused($$update profiles set look = 'pria-botak' where id = '00000000-0000-0000-0000-0000000000a1'$$, 'staff edits their profile row directly');
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (4, 'Beres', 50, 'Selesai')$$) = 1, 'staff marks a task done');
 select t.ok((select progress = 100 and status = 'Selesai' from tasks where id = 4), 'done means 100%');
 select t.refused($$insert into task_updates (task_id, note, progress, status) values (2, 'X', 10, 'Dikerjakan')$$, 'staff reports on someone else''s task');
@@ -111,6 +119,27 @@ select t.refused($$insert into task_links (task_id, title, url) values (2, 'X', 
 select t.refused($$insert into task_links (task_id, title, url, added_by) values (1, 'X', 'https://x.com', '00000000-0000-0000-0000-0000000000a2')$$, 'staff adds a link in a colleague''s name');
 select t.refused($$update task_links set url = 'https://jahat.com'$$, 'staff edits a link');
 select t.ok(t.n($$select * from activity_logs where action = 'lampiran_ditambah'$$) = 1, 'adding a link is logged');
+select t.ok(t.n('select * from holidays') = 1, 'staff reads the holiday list');
+select t.refused($$insert into holidays (date, name) values ('2026-12-26', 'Libur palsu')$$, 'staff adds a holiday');
+select t.ok(t.affected('delete from holidays') = 0, 'staff cannot remove a holiday');
+select t.ok(t.affected($$insert into absences (start_date, end_date, kind, note) values (app.today(), app.today() + 1, 'izin', 'Urusan keluarga')$$) = 1, 'staff requests their own leave');
+select t.refused($$insert into absences (person, start_date, end_date, kind) values ('00000000-0000-0000-0000-0000000000a2', app.today(), app.today(), 'izin')$$, 'staff records leave for a colleague');
+select t.refused($$insert into absences (start_date, end_date, kind, added_by) values (app.today(), app.today(), 'izin', '00000000-0000-0000-0000-00000000000a')$$, 'staff records leave in the kadep''s name');
+select t.refused($$insert into absences (start_date, end_date, kind) values (app.today(), app.today() - 1, 'izin')$$, 'leave ending before it starts');
+select t.refused($$insert into absences (start_date, end_date, kind) values (app.today(), app.today() + 90, 'cuti')$$, 'leave longer than 60 days');
+select t.refused($$insert into absences (start_date, end_date, kind) values (app.today(), app.today(), 'bolos')$$, 'unknown leave type');
+select t.refused($$update absences set kind = 'cuti'$$, 'staff edits a leave entry');
+select t.ok(t.n('select * from absences') = 2, 'staff sees their leave, incl. the one the kadep recorded');
+select t.ok(t.affected($$delete from absences where kind = 'sakit'$$) = 0, 'staff cannot remove leave the kadep recorded');
+select t.ok(t.n($$select * from activity_logs where action = 'izin_dicatat'$$) = 1
+  and t.n($$select * from activity_logs where action = 'izin_diajukan'$$) = 1, 'recording and requesting leave are logged');
+select t.ok((select status = 'diajukan' from absences where kind = 'izin') and (select status = 'disetujui' from absences where kind = 'sakit'),
+  'own request waits for approval; the kadep''s entry is approved at once');
+select id as reqid from absences where kind = 'izin' \gset
+select t.refused(format('select public.decide_absence(%s, true)', :reqid), 'staff approves their own request');
+select t.refused($$update absences set status = 'disetujui'$$, 'staff approves by editing the row');
+select t.ok(t.affected($$insert into absences (start_date, end_date, kind) values (app.today() + 5, app.today() + 6, 'cuti')$$) = 1
+  and t.affected($$delete from absences where kind = 'cuti'$$) = 1, 'staff withdraws a pending request');
 
 -- ------------------------------------------------ staff A2 (same department, other person)
 \set who :staffA2
@@ -120,6 +149,7 @@ select t.ok(t.n('select * from daily_reports') = 0, 'staff cannot read a colleag
 select t.ok(t.n('select * from task_updates') = 0, 'staff cannot read a colleague''s progress');
 select t.ok(t.n('select * from activity_logs where subject <> auth.uid()') = 0, 'staff cannot read a colleague''s activity');
 select t.ok(t.n('select * from task_links') = 0, 'staff cannot read a colleague''s links');
+select t.ok(t.n('select * from absences') = 0, 'staff cannot read a colleague''s leave');
 
 -- ------------------------------------------------ kadep B (other department)
 \set who :kadepB
@@ -129,6 +159,10 @@ select t.ok(t.n('select * from daily_reports') = 0, 'kadep B cannot read departm
 select t.ok(t.n('select * from task_updates') = 0, 'kadep B cannot read department A progress');
 select t.ok(t.n('select * from task_links') = 0 and t.affected('delete from task_links') = 0, 'kadep B cannot read or remove department A links');
 select t.ok(t.n('select * from profiles') = 2, 'kadep B sees only their own department');
+select t.ok(t.n('select * from absences') = 0 and t.affected('delete from absences') = 0, 'kadep B cannot read or remove department A leave');
+select t.refused(format('select public.decide_absence(%s, true)', :reqid), 'kadep B approves a department A request');
+select t.ok(t.affected($$delete from holidays where date = '2026-12-25'$$) = 1, 'any kadep may remove an office holiday');
+select t.ok(t.n($$select * from activity_logs where action = 'libur_dihapus'$$) = 1, 'removing a holiday is logged');
 select t.refused($$insert into ai_jobs (kind, target, period_start, period_end) values ('rekap_anggota', '00000000-0000-0000-0000-0000000000a1', app.today() - 7, app.today())$$, 'kadep B asks a recap of department A staff');
 -- Report id 1 belongs to staff A1; pointing a job for B1 at it would leak it through the AI result.
 select t.refused($$insert into ai_jobs (kind, target, report_id) values ('rapikan_laporan', '00000000-0000-0000-0000-0000000000b1', 1)$$, 'kadep B smuggles a department A report into a job');
@@ -144,6 +178,12 @@ select t.ok(t.affected($$insert into task_links (task_id, title, url) values (1,
 select t.ok(t.affected($$delete from task_links where title = 'Laporan AP'$$) = 1, 'kadep removes a staff link');
 select t.ok(t.n($$select * from activity_logs where action = 'lampiran_dihapus'$$) = 1, 'removing a link is logged');
 select t.ok(t.affected($$insert into ai_jobs (kind, target, period_start, period_end) values ('rekap_anggota', '00000000-0000-0000-0000-0000000000a1', app.today() - 7, app.today())$$) = 1, 'kadep asks a recap of their staff');
+select public.decide_absence(:reqid, true);
+select t.ok((select status = 'disetujui' and decided_by = auth.uid() from absences where id = :reqid), 'kadep approves their staff''s request');
+select t.refused(format('select public.decide_absence(%s, false)', :reqid), 'deciding an already decided request');
+select t.ok(t.n($$select * from activity_logs where action = 'izin_disetujui'$$) = 1, 'approving leave is logged');
+select t.ok(t.affected($$insert into absences (start_date, end_date, kind) values (app.today(), app.today(), 'dinas')$$) = 1, 'kadep requests their own leave');
+select t.ok((select status = 'diajukan' from absences where kind = 'dinas'), 'a kadep''s own request waits for the kadiv');
 select t.ok(t.affected($$update profiles set active = false where id = '00000000-0000-0000-0000-0000000000a2'$$) = 1, 'kadep deactivates a staff member');
 
 \set who :staffA2
@@ -157,6 +197,10 @@ select t.ok(t.n('select * from public.directory()') = 0, 'a deactivated account 
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from profiles') = 7, 'kadiv sees everyone');
+select public.decide_absence((select id from absences where kind = 'dinas'), false);
+select t.ok((select status = 'ditolak' from absences where kind = 'dinas'), 'kadiv decides a kadep''s request');
+select t.ok(t.affected($$insert into absences (start_date, end_date, kind) values (app.today(), app.today(), 'cuti')$$) = 1, 'kadiv records their own leave');
+select t.ok((select status = 'disetujui' from absences where kind = 'cuti'), 'the kadiv''s own leave needs no approval');
 select t.ok(t.n('select * from tasks') = 6, 'kadiv sees every task (incl. a side task)');
 select t.ok(t.affected('update tasks set due = due + 1 where id = 3') = 1, 'kadiv moves the kadep''s deadline');
 select t.ok(t.n($$select * from activity_logs where action in ('tenggat_diubah', 'status_diubah', 'tugas_dibuat', 'anggota_ditambah', 'anggota_dinonaktifkan', 'ai_diminta')$$) >= 6, 'deadline, status, task, member and AI events are logged');

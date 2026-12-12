@@ -1,7 +1,7 @@
 // Shared types and rules for tasks, daily reports and desks. Data itself comes from Supabase (lib/store.ts).
 
 export type Role = "kadiv" | "kadep" | "staff";
-export type Person = { id: string; name: string; role: Role; title: string; department_id: number | null; gender: "l" | "p" };
+export type Person = { id: string; name: string; role: Role; title: string; department_id: number | null; gender: "l" | "p"; look?: string | null };
 export type TaskStatus = "Belum mulai" | "Dikerjakan" | "Selesai" | "Terkendala";
 // A task can run for many days; the kadep/kadiv sets the deadline. Progress and status follow the latest daily update.
 export type Task = {
@@ -21,17 +21,35 @@ export const NO_DUE = "9999-12-31";
 // aiAssisted: the member used the AI's wording suggestion for this note.
 export type TaskUpdate = { id: number; task: number; date: string; note: string; progress: number; status: TaskStatus; aiAssisted: boolean };
 // The day's report: the task updates of that day plus an optional general note.
-// aiDraft: the AI's tidy version (a draft); finalText: that draft after the member checked and edited it.
-export type Report = { id: number; person: string; date: string; note: string; aiDraft: string | null; finalText: string | null };
+export type Report = { id: number; person: string; date: string; note: string };
 export type DeskState = "late" | "soon" | "ok";
 
 export const DAY = 86_400_000;
 // Office days follow Jakarta time, like app.today() in the database.
 export const inDays = (n: number) => new Date(Date.now() + n * DAY).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 export const today = inDays(0);
-const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-// shortcut: weekends only; national holidays are an open question in PRD v2.
+export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 export const isWorkday = (date: string) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+
+// Days without a reporting duty (PRD v2 §12.11): office holidays, and absences per person.
+export type AbsenceKind = "izin" | "sakit" | "cuti" | "dinas";
+export const ABSENCE_LABEL: Record<AbsenceKind, string> = { izin: "Izin", sakit: "Sakit", cuti: "Cuti", dinas: "Dinas luar" };
+export type Holiday = { date: string; name: string };
+export type AbsenceStatus = "diajukan" | "disetujui" | "ditolak";
+export const STATUS_LABEL_ABSENCE: Record<AbsenceStatus, string> = { diajukan: "Menunggu ACC", disetujui: "Disetujui", ditolak: "Ditolak" };
+export type Absence = { id: number; person: string; start_date: string; end_date: string; kind: AbsenceKind; note: string; added_by: string; status: AbsenceStatus; decided_by: string | null };
+export type DaysOff = { holidays: Holiday[]; absences: Absence[] };
+
+// Why a person has no reporting duty that day ("Libur: Natal", "Sakit"), or null if they must report.
+export function dayOff(person: string, date: string, off: DaysOff): string | null {
+  if (!isWorkday(date)) return "Akhir pekan";
+  const h = off.holidays.find((x) => x.date === date);
+  if (h) return `Libur: ${h.name}`;
+  // Only approved leave counts; a pending request is not a day off yet.
+  const a = off.absences.find((x) => x.person === person && x.status === "disetujui" && x.start_date <= date && date <= x.end_date);
+  return a ? ABSENCE_LABEL[a.kind] : null;
+}
+export const mustReport = (person: string, date: string, off: DaysOff) => !dayOff(person, date, off);
 
 export const DEPARTMENT = "Departemen IT";
 export const STATUSES: TaskStatus[] = ["Belum mulai", "Dikerjakan", "Terkendala", "Selesai"];
@@ -43,13 +61,13 @@ export function latestUpdate(taskId: number, all: TaskUpdate[]): TaskUpdate | un
 
 export const updatedToday = (taskId: number, all: TaskUpdate[]) => all.some((u) => u.task === taskId && u.date === today);
 
-// Workdays from the task's start until yesterday with no update for an unfinished task.
-export function missedDays(task: Task, all: TaskUpdate[]): number {
+// Reporting days (see mustReport) from the task's start until yesterday with no update for an unfinished task.
+export function missedDays(task: Task, all: TaskUpdate[], off: DaysOff): number {
   const done = all.find((u) => u.task === task.id && u.status === "Selesai")?.date;
   const reported = new Set(all.filter((u) => u.task === task.id).map((u) => u.date));
   let missed = 0;
   for (let d = task.created; d < today && (!done || d < done); d = addDays(d, 1)) {
-    if (isWorkday(d) && !reported.has(d)) missed++;
+    if (mustReport(task.assignee, d, off) && !reported.has(d)) missed++;
   }
   return missed;
 }

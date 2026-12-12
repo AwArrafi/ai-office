@@ -79,7 +79,7 @@ function Detail({ store, person, full, onClose }: { store: Store; person: Person
                     <Due due={t.due} done={t.status === "Selesai"} />
                   </div>
                   <Progress value={t.progress} />
-                  <UpdateBadge task={t} updates={store.updates} />
+                  <UpdateBadge task={t} updates={store.updates} off={store.off} />
                 </li>
               ))}
             </ul>
@@ -91,15 +91,12 @@ function Detail({ store, person, full, onClose }: { store: Store; person: Person
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs text-slate-600">
                   {fmtDate(report.date)}
                 </div>
-                <ReportBody report={report} lines={reportLines(report, store.updates, store.tasks)} />
+                <ReportBody lines={reportLines(report, store.updates, store.tasks)} />
               </div>
             ) : (
               <p className="text-sm text-slate-600">Belum ada laporan.</p>
             )}
           </section>
-          <button disabled className={`${btnGhostCls} w-full`} title="Tersedia setelah AI worker dibuat (Phase 3)">
-            ✦ Minta rekap AI (segera)
-          </button>
         </>
       )}
     </div>

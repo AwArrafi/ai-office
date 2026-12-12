@@ -9,11 +9,14 @@ Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Of
   - `20261207010000_side_tasks.sql`: staff boleh menambah tugas sampingan untuk dirinya sendiri, tanpa tenggat.
   - `20261207020000_ai_assist.sql`: tanda "kalimat dibantu AI" di catatan progres + jenis job `perbaiki_catatan`.
   - `20261208000000_task_links.sql`: lampiran link per tugas (hanya http/https), ditambah oleh staff pemilik tugas atau pimpinannya.
+  - `20261212000000_look.sql`: template tampilan (avatar 2D + figur 3D). Tiap orang hanya bisa mengganti tampilannya sendiri lewat `set_my_look`.
+  - `20261212010000_days_off.sql`: kalender libur kantor (Kadiv/Kadep) dan izin/sakit/cuti/dinas per orang (orangnya sendiri atau pimpinannya). Hari itu tidak wajib lapor.
+  - `20261212020000_absence_approval.sql`: izin lewat pengajuan. Staff mengajukan, pimpinan yang berhak (`decide_absence`) menyetujui/menolak; dicatat pimpinan langsung = disetujui. Hanya yang disetujui dihitung libur.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)
 
-Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 81 cek lulus.
+Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 117 cek lulus.
 
 - **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemennya sendiri. Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
 - **Staff** hanya melihat miliknya sendiri. Dia hanya bisa membuat tugas sampingan untuk dirinya sendiri (mulai hari ini, tanpa tenggat); dia tidak bisa mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.

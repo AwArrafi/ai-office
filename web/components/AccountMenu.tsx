@@ -3,11 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { type Person, ROLE_LABEL } from "@/lib/mock";
 import { supabase } from "@/lib/supabase";
-import { Avatar } from "./ui";
+import { LOOKS, lookOf } from "@/lib/look";
+import { Avatar, LookFace } from "./ui";
 
-// The signed-in person, with sign-out. Closes on Escape or a click outside.
-export function AccountMenu({ person, place }: { person: Person; place: string }) {
+// The signed-in person: pick a look template, sign out. Closes on Escape or a click outside.
+export function AccountMenu({ person, place, onLook }: { person: Person; place: string; onLook: (look: string) => Promise<string | null> }) {
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState("");
+  const [err, setErr] = useState("");
+  const current = lookOf(person).id;
+  const pick = async (id: string) => {
+    setSaving(id);
+    setErr((await onLook(id)) ?? "");
+    setSaving("");
+  };
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -28,7 +38,7 @@ export function AccountMenu({ person, place }: { person: Person; place: string }
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { setOpen((v) => !v); setPicking(false); setErr(""); }}
         className="flex items-center gap-2.5 rounded-full border border-white/80 bg-white/60 py-1 pl-1 pr-3 text-left shadow-sm transition hover:bg-white/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-500/25"
       >
         <Avatar person={person} size="sm" />
@@ -44,7 +54,7 @@ export function AccountMenu({ person, place }: { person: Person; place: string }
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-2 w-60 origin-top-right animate-[menu-in_120ms_ease-out] rounded-2xl border border-white/90 bg-white/90 p-1.5 shadow-xl shadow-blue-900/15 backdrop-blur-xl"
+          className={`absolute right-0 top-full z-30 mt-2 ${picking ? "w-80" : "w-60"} origin-top-right animate-[menu-in_120ms_ease-out] rounded-2xl border border-white/90 bg-white/90 p-1.5 shadow-xl shadow-blue-900/15 backdrop-blur-xl`}
         >
           <div className="flex items-center gap-2.5 px-2.5 py-2">
             <Avatar person={person} />
@@ -54,9 +64,41 @@ export function AccountMenu({ person, place }: { person: Person; place: string }
             </div>
           </div>
           <div className="my-1 h-px bg-slate-900/5" />
+          {picking ? (
+            <div className="px-1.5 pb-1.5">
+              <div className="mb-2 px-1 text-xs text-slate-700">Pilih tampilanmu (dipakai di kartu tim dan kantor 3D)</div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {LOOKS.map((l) => (
+                  <button
+                    key={l.id}
+                    title={l.label}
+                    aria-label={l.label}
+                    aria-pressed={l.id === current}
+                    disabled={!!saving}
+                    onClick={() => pick(l.id)}
+                    className={`aspect-square overflow-hidden rounded-xl ring-2 transition focus:outline-none focus-visible:ring-sky-500 disabled:opacity-60 ${l.id === current ? "ring-sky-600" : "ring-transparent hover:ring-sky-300"}`}
+                  >
+                    <LookFace look={l} />
+                  </button>
+                ))}
+              </div>
+              {err && <p className="mt-2 px-1 text-xs text-red-700">{err}</p>}
+            </div>
+          ) : (
+            <button
+              role="menuitem"
+              autoFocus
+              onClick={() => setPicking(true)}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-medium text-blue-950 hover:bg-sky-50 focus:bg-sky-50 focus:outline-none"
+            >
+              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+                <circle cx="10" cy="7" r="3" /><path d="M4 17c.8-3.2 3.2-5 6-5s5.2 1.8 6 5" />
+              </svg>
+              Ubah tampilan
+            </button>
+          )}
           <button
             role="menuitem"
-            autoFocus
             onClick={() => supabase.auth.signOut()}
             className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-sm font-medium text-red-700 hover:bg-red-50 focus:bg-red-50 focus:outline-none"
           >

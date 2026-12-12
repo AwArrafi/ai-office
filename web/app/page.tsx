@@ -135,7 +135,7 @@ function App({ profile }: { profile: Profile }) {
             ))}
           </nav>
 
-          <AccountMenu person={viewer} place={place} />
+          <AccountMenu person={viewer} place={place} onLook={store.setLook} />
         </div>
       </header>
 

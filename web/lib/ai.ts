@@ -48,7 +48,8 @@ export function badOutput(text: string, sent: string): string | null {
 }
 
 // Runs one job: names are masked on the way out and restored on the way back. Status and errors go to ai_jobs.
-export async function runJob(jobId: number, system: string, data: string, names: string[]) {
+// extra: text made from data (not by the model), appended to the stored result.
+export async function runJob(jobId: number, system: string, data: string, names: string[], extra = "") {
   const db = admin();
   const mask = makeMask(names);
   await db.from("ai_jobs").update({ status: "diproses", started_at: new Date().toISOString(), model: process.env.OPENROUTER_MODEL ?? null }).eq("id", jobId);
@@ -63,7 +64,7 @@ export async function runJob(jobId: number, system: string, data: string, names:
     await db.from("ai_jobs").update({ status: "gagal", error: out.error, finished_at }).eq("id", jobId);
     return out;
   }
-  const result = mask.show(out.text);
+  const result = mask.show(out.text) + extra;
   await db.from("ai_jobs").update({ status: "selesai", result, finished_at }).eq("id", jobId);
   return { text: result };
 }
@@ -75,16 +76,13 @@ const RULES = `Aturan:
 - Tanpa salam, tanpa penutup, tanpa penjelasan tentang dirimu.
 - Teks biasa tanpa format Markdown: jangan pakai **, #, atau _. Untuk poin, awali baris dengan "- ".`;
 
-export const POLISH_PROMPT = `Kamu membantu seorang anggota tim menulis catatan progres hariannya dengan kalimat yang lebih baik.
-Data berisi judul tugas dan catatan mentahnya. Tulis ulang catatan itu menjadi satu sampai tiga kalimat yang jelas dan sopan,
-sudut pandang orang pertama (tanpa kata "saya" di awal setiap kalimat). Jangan ubah maknanya; kalau ada rencana atau kendala, tetap sebutkan.
-Jawab hanya dengan catatan hasil tulis ulang, tanpa judul tugas, tanpa poin.
-${RULES}`;
-
 export const RECAP_PROMPT = `Kamu membuat rekap kerja seorang anggota tim untuk atasannya, dari catatan progres harian dalam satu periode.
-Gunakan bagian berikut (lewati bagian yang tidak ada datanya):
-Yang dikerjakan — ringkasan per tugas.
-Selesai — tugas yang berstatus Selesai.
-Kendala — tugas yang berstatus Terkendala atau catatan yang menyebut hambatan.
-Kedisiplinan laporan — sebutkan hari kerja tanpa laporan persis seperti di data.
+Tulis TEPAT tiga bagian ini, berurutan, masing-masing judulnya di baris sendiri:
+Selesai:
+Berjalan:
+Kendala:
+Di bawah tiap judul, satu poin per tugas dengan format "- Judul tugas — ringkasan singkat (paling banyak 20 kata)".
+Selesai = tugas yang status terakhirnya Selesai. Berjalan = tugas lain yang dikerjakan di periode ini, sebutkan progres terakhirnya.
+Kendala = tugas berstatus Terkendala atau catatan yang menyebut hambatan, sebutkan hambatan dan progres terakhirnya.
+Kalau sebuah bagian kosong, tulis "- Tidak ada". Jangan menulis bagian lain.
 ${RULES}`;

@@ -6,6 +6,7 @@ import { Edges, OrbitControls, RoundedBox } from "@react-three/drei";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { CanvasTexture, type Group, type Mesh, RepeatWrapping, SRGBColorSpace } from "three";
+import { lookOf } from "@/lib/look";
 import { DEPARTMENT, type DeskState, type Person, type Task, deskState } from "@/lib/mock";
 
 type V3 = [number, number, number];
@@ -33,8 +34,6 @@ const C = {
   leaf2: "#839769",
   pot: "#c9ab86",
 };
-const SHIRT = { kadiv: "#1e3a8a", kadep: "#0284c7", staff: "#0e7490" } as const; // matches the UI avatars
-const HAIR = ["#2f2925", "#4a3426", "#1d1b1a", "#6b4a33", "#3b2f2a"];
 const STATE_COLOR: Record<DeskState, string> = { late: "#dc2626", soon: "#f59e0b", ok: "#22c55e" };
 
 // Staff desks in two clusters of 4, desks face to face. f=1 sits facing the camera, f=-1 has its back to it.
@@ -534,10 +533,12 @@ function Figure({ person, z }: { person: Person; z: number }) {
     if (arms.current) arms.current.position.y = Math.abs(Math.sin(t * 9)) * 0.015; // typing
     if (head.current) head.current.rotation.z = Math.sin(t * 0.8) * 0.06;
   });
-  const shirt = SHIRT[person.role];
-  const hair = HAIR[seed % HAIR.length];
-  const woman = person.gender === "p";
-  const lower = woman ? "#5d4a66" : C.trousers; // skirt or trousers
+  // Same template as the 2D avatar (lib/look.ts).
+  const look = lookOf(person);
+  const { shirt, skin, hairColor: hair } = look;
+  const hijab = look.hair === "hijab";
+  const lower = person.gender === "p" ? "#5d4a66" : C.trousers; // long skirt or trousers
+  const fz = hijab ? 0.06 : 0; // face details sit in front of the headscarf
   return (
     <group position={[0, 0, z]}>
       {/* legs */}
@@ -545,40 +546,64 @@ function Figure({ person, z }: { person: Person; z: number }) {
       {[-1, 1].map((sx) => (
         <group key={sx}>
           <Block size={[0.2, 0.17, 0.42]} position={[sx * 0.13, 0.6, 0.22]} color={lower} round={0.05} />
-          <Block size={[0.18, 0.42, 0.18]} position={[sx * 0.13, 0.33, 0.42]} color={woman ? C.skin : C.trousers} round={0.05} />
+          <Block size={[0.18, 0.42, 0.18]} position={[sx * 0.13, 0.33, 0.42]} color={lower} round={0.05} />
           <Block size={[0.19, 0.1, 0.3]} position={[sx * 0.13, 0.08, 0.48]} color={C.shoes} round={0.04} />
         </group>
       ))}
       {/* torso */}
       <Block size={[0.58, 0.58, 0.38]} position={[0, 0.96, 0]} color={shirt} round={0.1} />
-      {person.role !== "staff" && <Block size={[0.07, 0.3, 0.02]} position={[0, 1.05, 0.195]} color="#8f2b2b" />}
+      {!hijab && <Block size={[0.16, 0.14, 0.02]} position={[0, 1.18, 0.19]} rotation={[0, 0, Math.PI / 4]} color="#f1f5f9" />}
+      {person.role !== "staff" && !hijab && <Block size={[0.07, 0.3, 0.02]} position={[0, 1.05, 0.195]} color="#8f2b2b" />}
       {/* arms reach for the keyboard */}
       <group ref={arms}>
         {[-1, 1].map((sx) => (
           <group key={sx}>
             <Block size={[0.15, 0.36, 0.16]} position={[sx * 0.37, 1.0, 0.02]} color={shirt} round={0.06} />
-            <Block size={[0.14, 0.13, 0.4]} position={[sx * 0.3, 0.84, 0.2]} color={C.skin} round={0.05} />
+            <Block size={[0.14, 0.13, 0.4]} position={[sx * 0.3, 0.84, 0.2]} color={hijab ? shirt : skin} round={0.05} />
           </group>
         ))}
       </group>
       {/* head */}
       <group ref={head} position={[0, 1.3, 0]}>
-        <Block size={[0.13, 0.12, 0.13]} position={[0, 0, 0]} color={C.skin} />
-        <Oval scale={[0.33, 0.31, 0.29]} position={[0, 0.3, 0]} color={C.skin} />
+        <Block size={[0.13, 0.12, 0.13]} position={[0, 0, 0]} color={skin} />
+        <Oval scale={[0.33, 0.31, 0.29]} position={[0, 0.3, 0]} color={skin} />
+        {hijab && (
+          <>
+            {/* headscarf wraps the head and drapes over the shoulders, leaving the face open */}
+            <Oval scale={[0.38, 0.38, 0.34]} position={[0, 0.32, -0.03]} color={hair} />
+            <Block size={[0.64, 0.34, 0.44]} position={[0, -0.02, 0]} color={hair} round={0.14} />
+            <Oval scale={[0.22, 0.25, 0.1]} position={[0, 0.27, 0.25]} color={skin} />
+          </>
+        )}
         {[-1, 1].map((sx) => (
           <group key={sx}>
-            <Oval scale={[0.03, 0.045, 0.02]} position={[sx * 0.11, 0.31, 0.27]} color={C.ink} />
-            <Oval scale={[0.05, 0.02, 0.01]} position={[sx * 0.17, 0.23, 0.255]} color="#d59a80" />
+            <Oval scale={[0.03, 0.045, 0.02]} position={[sx * 0.1, 0.31, 0.27 + fz]} color={C.ink} />
+            {!hijab && <Oval scale={[0.05, 0.02, 0.01]} position={[sx * 0.17, 0.23, 0.255]} color="#d59a80" />}
+            {look.glasses && (
+              <>
+                <Block size={[0.13, 0.022, 0.02]} position={[sx * 0.1, 0.36, 0.29 + fz]} color={C.ink} />
+                <Block size={[0.13, 0.016, 0.02]} position={[sx * 0.1, 0.26, 0.29 + fz]} color={C.ink} />
+                <Block size={[0.016, 0.1, 0.02]} position={[sx * 0.16, 0.31, 0.285 + fz]} color={C.ink} />
+              </>
+            )}
           </group>
         ))}
-        <Oval scale={[0.045, 0.012, 0.01]} position={[0, 0.2, 0.28]} color={woman ? "#c4505a" : "#895d4c"} />
+        {look.glasses && <Block size={[0.06, 0.02, 0.02]} position={[0, 0.355, 0.3]} color={C.ink} />}
+        <Oval scale={[0.045, 0.012, 0.01]} position={[0, 0.2, 0.28 + fz]} color={person.gender === "p" ? "#c4505a" : "#895d4c"} />
+        {look.beard && <Oval scale={[0.27, 0.14, 0.2]} position={[0, 0.17, 0.1]} color={hair} />}
         {/* hair: a cap pushed up and back so the face stays clear */}
-        <Oval scale={[0.35, 0.28, 0.3]} position={[0, 0.39, -0.04]} color={hair} />
-        {woman && (
+        {(look.hair === "short" || look.hair === "long" || look.hair === "bob") && (
+          <Oval scale={[0.35, 0.28, 0.3]} position={[0, 0.39, -0.04]} color={hair} />
+        )}
+        {look.hair === "curly" &&
+          [[-0.18, 0.46, 0], [0, 0.52, 0], [0.18, 0.46, 0], [-0.1, 0.5, -0.15], [0.1, 0.5, -0.15], [0, 0.42, -0.24]].map((p, i) => (
+            <Oval key={i} scale={[0.15, 0.13, 0.15]} position={p as V3} color={hair} />
+          ))}
+        {(look.hair === "long" || look.hair === "bob") && (
           <>
-            <Block size={[0.6, 0.55, 0.2]} position={[0, 0.17, -0.17]} color={hair} round={0.09} />
+            <Block size={[0.6, look.hair === "long" ? 0.55 : 0.32, 0.2]} position={[0, look.hair === "long" ? 0.17 : 0.3, -0.17]} color={hair} round={0.09} />
             {[-1, 1].map((sx) => (
-              <Block key={sx} size={[0.1, 0.42, 0.22]} position={[sx * 0.31, 0.2, -0.02]} color={hair} round={0.05} />
+              <Block key={sx} size={[0.1, look.hair === "long" ? 0.42 : 0.24, 0.22]} position={[sx * 0.31, look.hair === "long" ? 0.2 : 0.3, -0.02]} color={hair} round={0.05} />
             ))}
           </>
         )}

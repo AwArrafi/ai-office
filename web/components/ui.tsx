@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { DAY, type DeskState, NO_DUE, type Person, type Report, STATE_LABEL, type Task, type TaskStatus, type TaskUpdate, missedDays, today, updatedToday } from "@/lib/mock";
+import { DAY, type DaysOff, type DeskState, dayOff, NO_DUE, type Person, STATE_LABEL, type Task, type TaskStatus, type TaskUpdate, missedDays, today, updatedToday } from "@/lib/mock";
+import { type Look, lookOf } from "@/lib/look";
 
 export const DOT: Record<DeskState, string> = { late: "bg-red-500", soon: "bg-amber-500", ok: "bg-emerald-500" };
 
@@ -57,20 +58,60 @@ export function Due({ due, done }: { due: string; done: boolean }) {
   return <span className={`text-xs ${cls}`} title={fmtDate(due)}>{text}</span>;
 }
 
-const AVATAR: Record<Person["role"], string> = {
-  kadiv: "bg-linear-to-br from-blue-800 to-blue-950",
-  kadep: "bg-linear-to-br from-sky-500 to-blue-700",
-  staff: "bg-linear-to-br from-cyan-500 to-sky-700",
-};
+const AVATAR_BG: Record<Person["role"], string> = { kadiv: "#c7d5ee", kadep: "#cfe6f7", staff: "#d3eff1" };
 
-export function Avatar({ person, size = "md" }: { person: Person; size?: "sm" | "md" }) {
+export function Avatar({ person, size = "md" }: { person: Person; size?: "sm" | "md" | "lg" }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white shadow-sm ring-2 ring-white/80 ${AVATAR[person.role]} ${size === "sm" ? "h-7 w-7 text-xs" : "h-9 w-9 text-sm"}`}
+      className={`inline-block shrink-0 overflow-hidden rounded-full shadow-sm ring-2 ring-white/80 ${{ sm: "h-7 w-7", md: "h-9 w-9", lg: "h-16 w-16" }[size]}`}
       aria-hidden
     >
-      {person.name[0]}
+      <LookFace look={lookOf(person)} bg={AVATAR_BG[person.role]} />
     </span>
+  );
+}
+
+// Bust drawing of a look template (same template drives the 3D figure in Office3D).
+export function LookFace({ look: l, bg = "#dbe7f3" }: { look: Look; bg?: string }) {
+  const s = l.skin, h = l.hairColor, ink = "#2c2c2a";
+  const hijab = l.hair === "hijab";
+  return (
+    <svg viewBox="0 0 80 80" className="block h-full w-full">
+      <rect width="80" height="80" fill={bg} />
+      {l.hair === "long" && <rect x="22" y="27" width="36" height="38" rx="12" fill={h} />}
+      {l.hair === "bob" && <rect x="23" y="25" width="34" height="27" rx="11" fill={h} />}
+      <path d="M12 82 Q13 60 40 57 Q67 60 68 82Z" fill={l.shirt} />
+      {hijab ? (
+        <>
+          <path d="M19 82 Q18 58 27 50 L53 50 Q62 58 61 82Z" fill={h} />
+          <circle cx="40" cy="35" r="19" fill={h} />
+          <ellipse cx="40" cy="37" rx="11.5" ry="13" fill={s} />
+        </>
+      ) : (
+        <>
+          <path d="M33 57 L40 67 L47 57Z" fill="#f1f5f9" />
+          <rect x="36" y="45" width="8" height="12" rx="3" fill={s} />
+          <circle cx="40" cy="35" r="14" fill={s} />
+          <circle cx="26.5" cy="36" r="2.6" fill={s} />
+          <circle cx="53.5" cy="36" r="2.6" fill={s} />
+        </>
+      )}
+      {l.hair === "short" && <path d="M26 35 Q25 19 40 19 Q55 19 54 35 Q52 26 44 25 Q36 24 30 27 Q27 30 26 35Z" fill={h} />}
+      {l.hair === "curly" && [28, 33, 40, 47, 52].map((x, i) => <circle key={x} cx={x} cy={[26, 22, 20, 22, 26][i]} r="5.5" fill={h} />)}
+      {(l.hair === "long" || l.hair === "bob") && <path d="M25 37 Q24 19 40 19 Q56 19 55 37 Q51 25 39 26 Q30 27 25 37Z" fill={h} />}
+      <circle cx="35" cy="36" r="1.6" fill={ink} />
+      <circle cx="45" cy="36" r="1.6" fill={ink} />
+      <path d="M32.5 32 Q35 30.8 37.5 32 M42.5 32 Q45 30.8 47.5 32" stroke={hijab ? ink : h} strokeWidth="1.1" fill="none" strokeLinecap="round" opacity=".7" />
+      {l.beard && <path d="M27 38 Q28 52 40 52 Q52 52 53 38 Q49 46 40 46 Q31 46 27 38Z" fill={h} />}
+      <path d="M36.5 42.5 Q40 45 43.5 42.5" stroke={l.beard ? "#f1e3d3" : ink} strokeWidth="1.3" fill="none" strokeLinecap="round" />
+      {l.glasses && (
+        <g stroke={ink} strokeWidth="1.2" fill="none">
+          <rect x="30.5" y="32.5" width="9" height="7" rx="2.5" />
+          <rect x="40.5" y="32.5" width="9" height="7" rx="2.5" />
+          <path d="M39.5 35.5 H40.5" />
+        </g>
+      )}
+    </svg>
   );
 }
 
@@ -128,25 +169,26 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-3xl border border-dashed border-sky-300/80 bg-white/30 p-6 text-center text-sm text-slate-700">{children}</p>;
 }
 
-// Marks text written by the AI. checked: the member read and saved it (possibly edited).
-export function AiBadge({ checked = false, label }: { checked?: boolean; label?: string }) {
+// Marks text written by the AI.
+export function AiBadge({ label }: { label: string }) {
   return (
     <span
       className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-800"
       title="Dibuat AI dari catatan yang ada. Bisa keliru; cek dengan data aslinya."
     >
-      ✦ {label ?? (checked ? "Dirapikan AI · sudah dicek" : "Draf AI")}
+      ✦ {label}
     </span>
   );
 }
 
-// Daily-report status of one task: reported today, and workdays missed so far.
-export function UpdateBadge({ task, updates }: { task: Task; updates: TaskUpdate[] }) {
+// Daily-report status of one task: reported today (or off today), and reporting days missed so far.
+export function UpdateBadge({ task, updates, off }: { task: Task; updates: TaskUpdate[]; off: DaysOff }) {
   if (task.status === "Selesai") return null;
-  const missed = missedDays(task, updates);
+  const missed = missedDays(task, updates, off);
+  const free = dayOff(task.assignee, today, off);
   return (
     <span className="inline-flex flex-wrap gap-1">
-      {updatedToday(task.id, updates) ? <Chip tone="green">✓ Lapor hari ini</Chip> : <Chip tone="amber">Belum lapor hari ini</Chip>}
+      {updatedToday(task.id, updates) ? <Chip tone="green">✓ Lapor hari ini</Chip> : free ? <Chip tone="gray">{free}</Chip> : <Chip tone="amber">Belum lapor hari ini</Chip>}
       {missed > 0 && <Chip tone="red">Bolong {missed} hari</Chip>}
     </span>
   );
@@ -192,23 +234,11 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
   );
 }
 
-// A day's report: the AI text when there is one (marked as AI), with the raw notes one click away.
-export function ReportBody({ report, lines }: { report: Report; lines: string[] }) {
-  const raw = (
+// A day's report: one line per task update, plus the optional general note.
+export function ReportBody({ lines }: { lines: string[] }) {
+  return (
     <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">
       {lines.map((l, i) => <li key={i}>{l}</li>)}
     </ul>
-  );
-  const ai = report.finalText ?? report.aiDraft;
-  if (!ai) return raw;
-  return (
-    <div className="space-y-2">
-      <AiBadge checked={!!report.finalText} />
-      <p className="whitespace-pre-line text-sm text-slate-800">{ai}</p>
-      <details>
-        <summary className="cursor-pointer text-xs font-medium text-slate-700">Catatan asli</summary>
-        <div className="mt-2">{raw}</div>
-      </details>
-    </div>
   );
 }
