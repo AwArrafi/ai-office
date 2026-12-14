@@ -31,21 +31,16 @@ export async function POST(req: Request) {
     .lte("date", end)
     .order("date");
 
-  // Missed days come from data, not from the model: reporting days (weekday, no holiday, no leave)
-  // before today with no update, since the first task started. Holidays and leave are listed apart.
+  // Holidays and approved leave in the period come from data, not from the model (updates are not a daily duty).
   const [{ data: holidays }, { data: absences }] = await Promise.all([
     c.db.from("holidays").select("date, name").gte("date", start).lte("date", end),
     c.db.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").eq("person", b.target).lte("start_date", end).gte("end_date", start),
   ]);
   const off = { holidays: (holidays ?? []) as Holiday[], absences: (absences ?? []) as Absence[] };
-  const firstStart = [...byId.values()].map((t) => t.start_date).sort()[0];
-  const reported = new Set((updates ?? []).map((u) => u.date));
-  const missed: string[] = [];
   const away: string[] = [];
-  for (let d = firstStart && firstStart > start ? firstStart : start; firstStart && d < end; d = shift(d, 1)) {
+  for (let d = start; d <= end; d = shift(d, 1)) {
     const why = dayOff(b.target, d, off);
     if (why && why !== "Akhir pekan") away.push(`${d} (${why})`);
-    else if (!why && !reported.has(d)) missed.push(d);
   }
 
   const lines = (updates ?? []).map((u) => `- ${u.date} · Tugas "${byId.get(u.task_id)?.title}" (${u.status}, ${u.progress}%): ${u.note}`);
@@ -54,9 +49,9 @@ export async function POST(req: Request) {
     "Catatan progres harian:",
     lines.length ? lines.join("\n") : "- (tidak ada catatan pada periode ini)",
   ].join("\n");
-  // Missed days are appended from data, so the model can neither drop nor invent one.
+  // Appended from data, so the model can neither drop nor invent a day off.
   const list = (xs: string[]) => (xs.length ? xs.map((d) => `- ${d}`).join("\n") : "- Tidak ada");
-  const absent = `\nTidak lapor:\n${list(missed)}\nIzin/libur:\n${list(away)}`;
+  const absent = `\nIzin/libur:\n${list(away)}`;
 
   const { data: people } = await c.db.rpc("directory");
   const out = await runJob(job.data.id, RECAP_PROMPT, data, (people ?? []).map((p: { name: string }) => p.name), absent);

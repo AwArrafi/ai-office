@@ -41,8 +41,8 @@ export function AbsenceCard({ store, viewer, people }: { store: Store; viewer: P
       <h2 className="font-semibold text-blue-950">Izin / tidak masuk</h2>
       <p className="mb-3 text-xs text-slate-700">
         {direct
-          ? "Dicatat langsung dan otomatis disetujui. Hari itu tidak dihitung bolong laporan."
-          : `Diajukan ke ${viewer.role === "kadep" ? "Kadiv" : "Kadep/Kadiv"}. Setelah disetujui, hari itu tidak dihitung bolong laporan.`}
+          ? "Dicatat langsung dan otomatis disetujui."
+          : `Diajukan ke ${viewer.role === "kadep" ? "Kadiv" : "Kadep/Kadiv"}. Statusnya bisa dilihat di daftar di bawah.`}
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {people.length > 1 && (
@@ -129,7 +129,7 @@ export function AbsenceRequests({ store, viewer }: { store: Store; viewer: Perso
 }
 
 // Office holidays (national holidays, cuti bersama, office days off): one list for everyone, kept by the kadiv and kadep.
-export function HolidayCalendar({ store }: { store: Store }) {
+export function HolidayCalendar({ store, editable = true }: { store: Store; editable?: boolean }) {
   const year = today.slice(0, 4);
   const shown = store.off.holidays.filter((h) => h.date >= `${year}-01-01`);
   const [date, setDate] = useState("");
@@ -138,8 +138,8 @@ export function HolidayCalendar({ store }: { store: Store }) {
   return (
     <Card className="p-5">
       <h2 className="font-semibold text-blue-950">Hari libur kantor</h2>
-      <p className="mb-3 text-xs text-slate-700">Libur nasional, cuti bersama (SKB 3 Menteri), dan libur kantor. Berlaku untuk semua anggota: tidak ada kewajiban lapor.</p>
-      <form
+      <p className="mb-3 text-xs text-slate-700">Libur nasional, cuti bersama (SKB 3 Menteri), dan libur kantor. Berlaku untuk semua anggota.</p>
+      {editable && <form
         className="flex flex-wrap gap-2"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -151,7 +151,7 @@ export function HolidayCalendar({ store }: { store: Store }) {
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Tanggal libur" className={`${inputCls} sm:w-44`} />
         <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} placeholder="cth: Hari Raya Natal" aria-label="Nama libur" className={`${inputCls} min-w-0 flex-1`} />
         <button className={`${btnGhostCls} shrink-0`} disabled={!date || !name.trim()}>+ Libur</button>
-      </form>
+      </form>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
       {shown.length === 0 ? (
         <p className="mt-4 text-sm text-slate-700">Belum ada hari libur untuk tahun {year}.</p>
@@ -160,7 +160,7 @@ export function HolidayCalendar({ store }: { store: Store }) {
           {shown.map((h) => (
             <li key={h.date} className={`flex items-center justify-between gap-2 py-2 ${h.date < today ? "text-slate-500" : ""}`}>
               <span><span className="inline-block w-32 tabular-nums">{fmtDate(h.date)}</span>{h.name}</span>
-              <button className="text-xs font-semibold text-red-700 hover:underline" onClick={() => store.removeHoliday(h.date)}>Hapus</button>
+              {editable && <button className="text-xs font-semibold text-red-700 hover:underline" onClick={() => store.removeHoliday(h.date)}>Hapus</button>}
             </li>
           ))}
         </ul>

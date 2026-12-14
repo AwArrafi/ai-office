@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import type { View } from "@/app/page";
-import { type Person, STATUSES, type Task, type TaskStatus, dayOff, deskState, latestUpdate, today, updatedToday } from "@/lib/mock";
+import { type Person, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, latestUpdate, today, updatedToday } from "@/lib/mock";
 import { type DailyEntry, type Store, normalize } from "@/lib/store";
 import {
   Card, Chip, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge,
   btnCls, btnGhostCls, fmtDate, inputCls, selectCls,
 } from "./ui";
 import { TaskLinks } from "./TaskLinks";
-import { AbsenceCard } from "./DaysOff";
+import { AbsenceCard, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
 
@@ -17,26 +17,27 @@ export function StaffHome({ store, viewer, go }: Props) {
   const mine = store.tasks.filter((t) => t.assignee === viewer.id);
   const open = mine.filter((t) => t.status !== "Selesai").sort((a, b) => a.due.localeCompare(b.due));
   const late = open.filter((t) => t.due < today).length;
-  const pending = open.filter((t) => !updatedToday(t.id, store.updates)).length;
+  const soon = open.filter((t) => t.due >= today && t.due <= inDays(2)).length;
   const free = dayOff(viewer.id, today, store.off);
 
   return (
     <>
       <PageHeader title={`Halo, ${viewer.name} 👋`} desc={new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })} />
 
-      {free && pending > 0 && (
+      {free && free !== "Akhir pekan" && (
         <Card className="mb-5 p-4">
           <div className="font-semibold text-blue-950">Hari ini: {free}</div>
-          <div className="text-sm text-slate-700">Tidak wajib lapor. Kalau tetap sempat mengerjakan, laporan tetap boleh diisi.</div>
         </Card>
       )}
-      {!free && pending > 0 && (
+      {late + soon > 0 && (
         <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 border-amber-200/80 bg-amber-50/80! p-4">
           <div>
-            <div className="font-semibold text-amber-900">{pending} tugas belum dilaporkan hari ini</div>
-            <div className="text-sm text-amber-800">Tiap tugas aktif perlu catatan progres harian, walau belum selesai.</div>
+            <div className="font-semibold text-amber-900">
+              {[late && `${late} tugas lewat tenggat`, soon && `${soon} tugas tenggatnya ≤2 hari`].filter(Boolean).join(" · ")}
+            </div>
+            <div className="text-sm text-amber-800">Yang penting tenggat terkejar. Update progres kapan saja supaya atasan bisa melihat riwayatnya.</div>
           </div>
-          <button className={btnCls} onClick={() => go("mytasks")}>Lapor sekarang</button>
+          <button className={btnCls} onClick={() => go("mytasks")}>Lihat tugas</button>
         </Card>
       )}
 
@@ -44,7 +45,7 @@ export function StaffHome({ store, viewer, go }: Props) {
         <Stat label="Tugas aktif" value={open.length} />
         <Stat label="Terlambat" value={late} tone={late ? "red" : "default"} hint={late ? <Chip tone="red">Segera dikejar</Chip> : <Chip tone="green">Aman</Chip>} />
         <Stat label="Selesai" value={mine.length - open.length} tone="green" />
-        <Stat label="Dilaporkan hari ini" value={`${open.length - pending}/${open.length}`} tone={pending ? "amber" : "green"} />
+        <Stat label="Tenggat ≤2 hari" value={soon} tone={soon ? "amber" : "default"} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -76,7 +77,19 @@ export function StaffHome({ store, viewer, go }: Props) {
           <p className="my-4 text-sm font-medium"><StateDot state={deskState(viewer.id, store.tasks)} label /></p>
           <button className={`${btnCls} mt-auto`} onClick={() => go("office")}>Masuk kantor →</button>
         </Card>
-        <div className="lg:col-span-3"><AbsenceCard store={store} viewer={viewer} people={[viewer]} /></div>
+      </div>
+    </>
+  );
+}
+
+// Own leave requests (approved by the kadep/kadiv) and the office holiday list.
+export function MyLeave({ store, viewer }: Props) {
+  return (
+    <>
+      <PageHeader title="Izin & Libur" desc="Ajukan izin, sakit, cuti, atau dinas luar. Kadep/Kadiv yang menyetujui." />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <AbsenceCard store={store} viewer={viewer} people={[viewer]} />
+        <HolidayCalendar store={store} editable={false} />
       </div>
     </>
   );
@@ -99,13 +112,13 @@ export function MyTasks({ store, viewer }: Props) {
 
   return (
     <>
-      <PageHeader title="Tugas Saya" desc="Tugas boleh lebih dari sehari, tapi progresnya dilaporkan tiap hari kerja. Tenggat diatur Kadep.">
+      <PageHeader title="Tugas Saya" desc="Yang penting tenggat terkejar. Update progres kapan saja: jadi riwayat pengerjaan yang bisa dilihat atasan. Tenggat diatur Kadep.">
         <Tabs value={tab} onChange={setTab} items={[["open", `Aktif (${mine.filter((t) => t.status !== "Selesai").length})`], ["done", "Selesai"]]} />
       </PageHeader>
 
       {tab === "open" && (
         <Card className="mb-3 p-5">
-          <SideTaskAdder store={store} viewer={viewer} hint="Kerjaan di luar tugas dari pimpinan. Setelah ditambah, langsung isi laporannya." onAdded={report} />
+          <SideTaskAdder store={store} viewer={viewer} hint="Kerjaan di luar tugas dari pimpinan. Setelah ditambah, langsung isi progresnya." onAdded={report} />
         </Card>
       )}
 
@@ -135,7 +148,7 @@ export function MyTasks({ store, viewer }: Props) {
                     {openId === t.id ? "Tutup riwayat" : "Riwayat"}
                   </button>
                   {(t.status !== "Selesai" || updatedToday(t.id, store.updates)) && (
-                    <button className={btnCls} onClick={() => report(t.id)}>{updatedToday(t.id, store.updates) ? "Ubah laporan" : "Lapor progres"}</button>
+                    <button className={btnCls} onClick={() => report(t.id)}>{updatedToday(t.id, store.updates) ? "Ubah update hari ini" : "Update progres"}</button>
                   )}
                 </div>
               </div>
@@ -206,7 +219,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
   return (
     <>
       <button className="mb-3 text-sm font-semibold text-blue-700 hover:underline" onClick={onDone}>← Tugas Saya</button>
-      <PageHeader title="Lapor progres" desc={`${fmtDate(today)} · tulis singkat apa yang dikerjakan hari ini.`} />
+      <PageHeader title="Update progres" desc={`${fmtDate(today)} · tulis singkat apa yang dikerjakan.`} />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <Card className="p-5">
           <div className="mb-4">
@@ -269,7 +282,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
             </div>
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <div className="flex gap-2">
-              <button className={btnCls} disabled={!entry.note.trim() || busy}>{busy ? "Menyimpan…" : "Simpan laporan"}</button>
+              <button className={btnCls} disabled={!entry.note.trim() || busy}>{busy ? "Menyimpan…" : "Simpan update"}</button>
               <button type="button" className={btnGhostCls} onClick={onDone}>Batal</button>
             </div>
           </form>

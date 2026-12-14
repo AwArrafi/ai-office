@@ -31,7 +31,7 @@ export const today = inDays(0);
 export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 export const isWorkday = (date: string) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 
-// Days without a reporting duty (PRD v2 §12.11): office holidays, and absences per person.
+// Days off (PRD v2 §12.11): office holidays, and absences per person.
 export type AbsenceKind = "izin" | "sakit" | "cuti" | "dinas";
 export const ABSENCE_LABEL: Record<AbsenceKind, string> = { izin: "Izin", sakit: "Sakit", cuti: "Cuti", dinas: "Dinas luar" };
 export type Holiday = { date: string; name: string };
@@ -40,7 +40,7 @@ export const STATUS_LABEL_ABSENCE: Record<AbsenceStatus, string> = { diajukan: "
 export type Absence = { id: number; person: string; start_date: string; end_date: string; kind: AbsenceKind; note: string; added_by: string; status: AbsenceStatus; decided_by: string | null };
 export type DaysOff = { holidays: Holiday[]; absences: Absence[] };
 
-// Why a person has no reporting duty that day ("Libur: Natal", "Sakit"), or null if they must report.
+// Why a person is off that day ("Libur: Natal", "Sakit"), or null if they must report.
 export function dayOff(person: string, date: string, off: DaysOff): string | null {
   if (!isWorkday(date)) return "Akhir pekan";
   const h = off.holidays.find((x) => x.date === date);
@@ -61,16 +61,24 @@ export function latestUpdate(taskId: number, all: TaskUpdate[]): TaskUpdate | un
 
 export const updatedToday = (taskId: number, all: TaskUpdate[]) => all.some((u) => u.task === taskId && u.date === today);
 
-// Reporting days (see mustReport) from the task's start until yesterday with no update for an unfinished task.
-export function missedDays(task: Task, all: TaskUpdate[], off: DaysOff): number {
-  const done = all.find((u) => u.task === task.id && u.status === "Selesai")?.date;
-  const reported = new Set(all.filter((u) => u.task === task.id).map((u) => u.date));
-  let missed = 0;
-  for (let d = task.created; d < today && (!done || d < done); d = addDays(d, 1)) {
-    if (mustReport(task.assignee, d, off) && !reported.has(d)) missed++;
+// Updates are optional history, not a daily duty (PRD v2 §12.12). An unfinished task with no update for
+// QUIET_LIMIT workdays (weekends, holidays and approved leave not counted) gets a soft "quiet" signal for the leader.
+export const QUIET_LIMIT = 5;
+export function quietDays(task: Task, all: TaskUpdate[], off: DaysOff, now = today): number {
+  if (task.status === "Selesai") return 0;
+  const last = all.filter((u) => u.task === task.id).map((u) => u.date).sort().at(-1);
+  let quiet = 0;
+  for (let d = last ? addDays(last, 1) : task.created; d < now; d = addDays(d, 1)) {
+    if (mustReport(task.assignee, d, off)) quiet++;
   }
-  return missed;
+  return quiet;
 }
+
+// Latest update date of a person over all their tasks.
+export const lastUpdateOf = (person: string, tasks: Task[], all: TaskUpdate[]) => {
+  const ids = new Set(tasks.filter((t) => t.assignee === person).map((t) => t.id));
+  return all.filter((u) => ids.has(u.task)).map((u) => u.date).sort().at(-1);
+};
 
 // Plain-text version of a day's report, for display and later for the AI worker.
 export function reportLines(report: Report, all: TaskUpdate[], allTasks: Task[]): string[] {

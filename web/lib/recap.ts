@@ -1,5 +1,6 @@
 // A recap is stored as plain text with fixed section titles ("Selesai:", "Berjalan:", ...) and "- " points.
 // The page splits it back into sections; text that does not follow the format is shown as it is.
+// "Tidak lapor" only appears in recaps made before v2.4 (daily duty dropped); kept so they still render.
 export const RECAP_SECTIONS = ["Selesai", "Berjalan", "Kendala", "Tidak lapor", "Izin/libur"] as const;
 
 export type RecapSection = { title: string; items: string[] };

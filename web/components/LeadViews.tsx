@@ -3,7 +3,7 @@
 // Menus for leaders. Kadep and Kadiv share them; visiblePeople() narrows what each one sees.
 import { Fragment, useState } from "react";
 import type { View } from "@/app/page";
-import { ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type TaskStatus, dayOff, deskState, inDays, missedDays, reportLines, today, visiblePeople } from "@/lib/mock";
+import { ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
 import { kpi } from "@/lib/kpi";
 import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
@@ -23,10 +23,10 @@ export function LeadHome({ store, viewer, go }: Props) {
   const open = store.tasks.filter((t) => ids.has(t.assignee) && t.status !== "Selesai");
   const late = open.filter((t) => t.due < today);
   const stuck = open.filter((t) => t.status === "Terkendala");
-  const attention = open.filter((t) => t.due < today || t.status === "Terkendala" || missedDays(t, store.updates, store.off) > 0);
+  const attention = open.filter((t) => t.due < today || t.status === "Terkendala" || quietDays(t, store.updates, store.off) >= QUIET_LIMIT);
+  const quiet = open.filter((t) => quietDays(t, store.updates, store.off) >= QUIET_LIMIT).length;
   const staff = team.filter((p) => p.role === "staff");
   const reports = store.reports.filter((r) => r.date === today && staff.some((p) => p.id === r.person));
-  const notReported = staff.filter((p) => !reports.some((r) => r.person === p.id) && !dayOff(p.id, today, store.off));
   const load = team.map((p) => ({ p, n: open.filter((t) => t.assignee === p.id).length })).sort((a, b) => b.n - a.n);
   const maxLoad = Math.max(1, ...load.map((l) => l.n));
   const states = team.map((p) => deskState(p.id, store.tasks));
@@ -52,14 +52,10 @@ export function LeadHome({ store, viewer, go }: Props) {
           hint={stuck.length ? <Chip tone="amber">{stuck.length} terkendala</Chip> : <Chip tone="green">Tidak ada kendala</Chip>}
         />
         <Stat
-          label="Laporan hari ini"
-          value={<>{reports.length}<span className="text-lg text-slate-600">/{staff.length}</span></>}
-          hint={
-            <>
-              <Progress value={staff.length ? Math.round((reports.length / staff.length) * 100) : 0} />
-              <span className="mt-1 block">{notReported.length ? `${notReported.length} staff belum lapor` : "Semua sudah lapor"}</span>
-            </>
-          }
+          label="Update hari ini"
+          value={<>{reports.length}<span className="text-lg text-slate-600"> orang</span></>}
+          tone={quiet ? "amber" : "default"}
+          hint={quiet ? <Chip tone="amber">{quiet} tugas sepi update ≥{QUIET_LIMIT} hari kerja</Chip> : <Chip tone="green">Semua tugas aktif bergerak</Chip>}
         />
 
         <TeamProgress store={store} ids={ids} className="sm:col-span-2 lg:col-span-3" />
@@ -94,7 +90,7 @@ export function LeadHome({ store, viewer, go }: Props) {
                     <div className="truncate text-sm font-semibold">{t.title}</div>
                     <div className="text-xs text-slate-700">{nameOf(store, t.assignee)} · <Due due={t.due} done={false} /></div>
                   </div>
-                  {missedDays(t, store.updates, store.off) > 0 && <Chip tone="red">Bolong {missedDays(t, store.updates, store.off)} hari</Chip>}
+                  {quietDays(t, store.updates, store.off) >= QUIET_LIMIT && <Chip tone="amber">{quietDays(t, store.updates, store.off)} hari tanpa update</Chip>}
                   <StatusPill status={t.status} />
                 </li>
               ))}
@@ -104,9 +100,9 @@ export function LeadHome({ store, viewer, go }: Props) {
 
         <Card className="p-5 sm:col-span-2">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <h2 className="font-semibold text-blue-950">Laporan hari ini</h2>
+            <h2 className="font-semibold text-blue-950">Update hari ini</h2>
           </div>
-          {reports.length === 0 && <p className="py-2 text-sm text-slate-700">Belum ada laporan masuk.</p>}
+          {reports.length === 0 && <p className="py-2 text-sm text-slate-700">Belum ada update hari ini.</p>}
           <ul className="divide-y divide-slate-900/5">
             {reports.map((r) => {
               const p = team.find((x) => x.id === r.person)!;
@@ -121,15 +117,9 @@ export function LeadHome({ store, viewer, go }: Props) {
               );
             })}
           </ul>
-          {notReported.length > 0 && (
-            <div className="mt-2 flex items-center gap-3 border-t border-slate-900/5 pt-3 text-sm text-slate-700">
-              Belum lapor:
-              <span className="flex -space-x-2">
-                {notReported.map((p) => <span key={p.id} title={p.name}><Avatar person={p} size="sm" /></span>)}
-              </span>
-              <button className="ml-auto text-sm font-semibold text-blue-700 hover:underline" onClick={() => go("reports")}>Laporan tim →</button>
-            </div>
-          )}
+          <div className="mt-2 flex border-t border-slate-900/5 pt-3">
+            <button className="ml-auto text-sm font-semibold text-blue-700 hover:underline" onClick={() => go("reports")}>Laporan tim →</button>
+          </div>
         </Card>
 
         <Card className="flex flex-wrap items-center gap-4 p-5 sm:col-span-2 lg:col-span-4">
@@ -172,7 +162,7 @@ function TeamProgress({ store, ids, className }: { store: Store; ids: Set<string
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-blue-950">Progres tim</h2>
-          <p className="text-xs text-slate-700">Tugas selesai per hari (dari laporan harian)</p>
+          <p className="text-xs text-slate-700">Tugas selesai per hari (dari update progres)</p>
         </div>
         <Tabs value={range} onChange={setRange} items={[["7", "7 hari"], ["14", "14 hari"], ["30", "30 hari"]]} />
       </div>
@@ -219,7 +209,7 @@ export function TeamTasks({ store, viewer }: Props) {
 
   return (
     <>
-      <PageHeader title="Tugas Tim" desc="Tugas boleh berhari-hari; staff wajib lapor progres tiap hari kerja. Klik baris untuk riwayat & ubah tenggat.">
+      <PageHeader title="Tugas Tim" desc="Yang dipantau tenggat; update progres dari anggota jadi riwayat pengerjaan. Klik baris untuk riwayat & ubah tenggat.">
         <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas baru"}</button>
       </PageHeader>
 
@@ -380,11 +370,10 @@ export function TeamReports({ store, viewer }: Props) {
 
   const reported = new Set(store.reports.filter((r) => r.date === date).map((r) => r.person));
   const done = team.filter((p) => reported.has(p.id)).length;
-  const away = team.filter((p) => !reported.has(p.id) && dayOff(p.id, date, store.off)).length;
   const from = addDays(today, -29);
   return (
     <>
-      <PageHeader title="Laporan Tim" desc={`${done} dari ${team.length - away} anggota sudah lapor${away ? ` · ${away} izin/libur` : ""} · ${fmtDate(date)} · klik kartu untuk detail`}>
+      <PageHeader title="Laporan Tim" desc={`${done} dari ${team.length} anggota update pada ${fmtDate(date)} · klik kartu untuk detail`}>
         <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className={`${inputCls} sm:w-44`} aria-label="Tanggal laporan" />
       </PageHeader>
       {team.length === 0 ? (
@@ -392,7 +381,9 @@ export function TeamReports({ store, viewer }: Props) {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {team.map((p) => {
-            const k = kpi(p.id, store.tasks, store.updates, from, today, store.off);
+            const k = kpi(p.id, store.tasks, store.updates, from, today);
+            const last = lastUpdateOf(p.id, store.tasks, store.updates);
+            const off = dayOff(p.id, date, store.off);
             const dept = store.departments.find((d) => d.id === p.department_id)?.name;
             return (
               <button
@@ -404,18 +395,21 @@ export function TeamReports({ store, viewer }: Props) {
                 <Avatar person={p} size="lg" />
                 <div className="mt-3 text-lg font-semibold text-blue-950">{p.name}</div>
                 <div className="text-xs text-slate-700">{p.title}{dept ? ` · ${dept}` : ""}</div>
-                <div className="mt-3">{reported.has(p.id) ? <Chip tone="green">Sudah lapor</Chip> : dayOff(p.id, date, store.off) ? <Chip tone="gray">{dayOff(p.id, date, store.off)}</Chip> : <Chip tone="amber">Belum lapor</Chip>}</div>
+                <div className="mt-3 flex flex-wrap justify-center gap-1">
+                  {reported.has(p.id) ? <Chip tone="green">Update {date === today ? "hari ini" : fmtDate(date)}</Chip> : <Chip tone="gray">{last ? `Update terakhir ${fmtDate(last)}` : "Belum ada update"}</Chip>}
+                  {off && off !== "Akhir pekan" && <Chip tone="gray">{off}</Chip>}
+                </div>
                 <div className="mt-4 grid grid-cols-3 border-t border-slate-900/10 pt-3 text-xs text-slate-700">
                   <div><div className="text-lg font-bold tabular-nums text-blue-950">{k.active}</div>aktif</div>
                   <div><div className="text-lg font-bold tabular-nums text-blue-950">{k.onTime ?? "–"}{k.onTime !== null && "%"}</div>tepat waktu</div>
-                  <div><div className="text-lg font-bold tabular-nums text-blue-950">{k.reportRate ?? "–"}{k.reportRate !== null && "%"}</div>rajin lapor</div>
+                  <div><div className="text-lg font-bold tabular-nums text-blue-950">{k.updates}</div>update</div>
                 </div>
               </button>
             );
           })}
         </div>
       )}
-      <p className="mt-4 text-xs text-slate-700">Angka di kartu: 30 hari terakhir, dihitung dari data tugas dan laporan (bukan AI).</p>
+      <p className="mt-4 text-xs text-slate-700">Angka di kartu: 30 hari terakhir, dihitung dari data tugas dan update (bukan AI).</p>
     </>
   );
 }
@@ -444,7 +438,7 @@ function MemberPage({ store, person, viewer, date, onBack }: { store: Store; per
       {tab === "day" && (
         <Card className="p-5">
           <h2 className="mb-3 text-sm font-semibold text-blue-950">Laporan {fmtDate(date)}</h2>
-          {report ? <ReportBody lines={reportLines(report, store.updates, store.tasks)} /> : <p className="text-sm text-slate-700">{dayOff(person.id, date, store.off) ? `Tidak wajib lapor (${dayOff(person.id, date, store.off)}).` : "Belum ada laporan pada tanggal ini."}</p>}
+          {report ? <ReportBody lines={reportLines(report, store.updates, store.tasks)} /> : <p className="text-sm text-slate-700">{`Tidak ada update pada tanggal ini${dayOff(person.id, date, store.off) ? ` (${dayOff(person.id, date, store.off)})` : ""}.`}</p>}
         </Card>
       )}
       {tab === "week" && <PeriodView store={store} person={person} days={7} />}
@@ -459,7 +453,7 @@ function MemberPage({ store, person, viewer, date, onBack }: { store: Store; per
 // What the member worked on in the last N days, one row per task touched.
 function PeriodView({ store, person, days }: { store: Store; person: Person; days: number }) {
   const from = addDays(today, -(days - 1));
-  const k = kpi(person.id, store.tasks, store.updates, from, today, store.off);
+  const k = kpi(person.id, store.tasks, store.updates, from, today);
   const rows = store.tasks
     .filter((t) => t.assignee === person.id)
     .map((t) => ({ t, ups: store.updates.filter((u) => u.task === t.id && u.date >= from).sort((a, b) => b.date.localeCompare(a.date)) }))
@@ -469,13 +463,13 @@ function PeriodView({ store, person, days }: { store: Store; person: Person; day
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Tugas selesai" value={k.done} tone="green" />
         <Stat label="Tepat waktu" value={k.onTime === null ? "–" : `${k.onTime}%`} />
-        <Stat label="Rajin lapor" value={k.reportRate === null ? "–" : `${k.reportRate}%`} hint={k.missed ? `${k.missed} hari wajib lapor tanpa laporan` : undefined} tone={k.missed ? "amber" : "default"} />
+        <Stat label="Jumlah update" value={k.updates} />
         <Stat label="Terkendala" value={k.blocked} tone={k.blocked ? "amber" : "default"} />
       </div>
       <Card className="p-5">
         <h2 className="mb-3 text-sm font-semibold text-blue-950">Tugas yang dikerjakan · {fmtDate(from)} – {fmtDate(today)}</h2>
         {rows.length === 0 ? (
-          <p className="text-sm text-slate-700">Belum ada laporan di periode ini.</p>
+          <p className="text-sm text-slate-700">Belum ada update di periode ini.</p>
         ) : (
           <ul className="divide-y divide-slate-900/5">
             {rows.map(({ t, ups }) => (
@@ -529,7 +523,7 @@ function MemberTasks({ store, person }: { store: Store; person: Person }) {
 function KpiView({ store, person }: { store: Store; person: Person }) {
   const [days, setDays] = useState<"30" | "90">("30");
   const from = addDays(today, -(Number(days) - 1));
-  const k = kpi(person.id, store.tasks, store.updates, from, today, store.off);
+  const k = kpi(person.id, store.tasks, store.updates, from, today);
   const pctOr = (v: number | null) => (v === null ? "–" : `${v}%`);
   return (
     <div className="space-y-4">
@@ -538,11 +532,11 @@ function KpiView({ store, person }: { store: Store; person: Person }) {
         <Stat label="Tugas selesai" value={k.done} tone="green" />
         <Stat label="Selesai tepat waktu" value={pctOr(k.onTime)} hint="dari tugas selesai yang punya tenggat" />
         <Stat label="Rata-rata telat" value={k.avgLate === null ? "–" : `${k.avgLate} hari`} tone={k.avgLate ? "amber" : "default"} hint="untuk tugas yang lewat tenggat" />
-        <Stat label="Rajin lapor" value={pctOr(k.reportRate)} hint={`${k.missed} hari wajib lapor tanpa laporan`} tone={k.missed ? "amber" : "default"} />
+        <Stat label="Jumlah update" value={k.updates} hint="info saja, bukan kewajiban harian" />
         <Stat label="Pernah terkendala" value={k.blocked} tone={k.blocked ? "amber" : "default"} />
         <Stat label="Tugas sampingan" value={k.side} hint="ditambah sendiri" />
       </div>
-      <p className="text-xs text-slate-700">{fmtDate(from)} – {fmtDate(today)}. Dihitung dari data tugas dan laporan, bukan dari AI. Ini bahan diskusi, bukan nilai akhir; hari libur nasional belum dihitung.</p>
+      <p className="text-xs text-slate-700">{fmtDate(from)} – {fmtDate(today)}. Dihitung dari data tugas dan update, bukan dari AI. Ini bahan diskusi, bukan nilai akhir.</p>
     </div>
   );
 }
@@ -836,7 +830,7 @@ const ACTION: Record<string, (e: LogEntry, who: string, title: string) => string
   tenggat_diubah: (e, _w, title) => `mengubah tenggat “${title}” dari ${e.detail.dari ? fmtDate(String(e.detail.dari)) : "tanpa tenggat"} ke ${fmtDate(String(e.detail.ke))}`,
   status_diubah: (e, _w, title) => `status “${title}”: ${e.detail.dari} → ${e.detail.ke}`,
   tugas_dialihkan: (_e, who, title) => `mengalihkan “${title}” ke ${who}`,
-  laporan_dikirim: () => "mengirim laporan harian",
+  laporan_dikirim: () => "mengirim update progres",
   ai_diminta: (e, who) =>
     e.detail.jenis === "perbaiki_catatan" ? "meminta AI memperbaiki kalimat catatannya" : `meminta AI ${e.detail.jenis === "rekap_anggota" ? "merekap" : "merapikan laporan"} ${who}`,
   anggota_ditambah: (e) => `menambahkan anggota ${e.detail.nama} (${ROLE_LABEL[e.detail.peran as Role] ?? e.detail.peran})`,

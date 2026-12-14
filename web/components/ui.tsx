@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DAY, type DaysOff, type DeskState, dayOff, NO_DUE, type Person, STATE_LABEL, type Task, type TaskStatus, type TaskUpdate, missedDays, today, updatedToday } from "@/lib/mock";
+import { DAY, type DaysOff, type DeskState, dayOff, NO_DUE, type Person, STATE_LABEL, type Task, type TaskStatus, type TaskUpdate, QUIET_LIMIT, quietDays, today } from "@/lib/mock";
 import { type Look, lookOf } from "@/lib/look";
 
 export const DOT: Record<DeskState, string> = { late: "bg-red-500", soon: "bg-amber-500", ok: "bg-emerald-500" };
@@ -181,15 +181,17 @@ export function AiBadge({ label }: { label: string }) {
   );
 }
 
-// Daily-report status of one task: reported today (or off today), and reporting days missed so far.
+// Last update of one task, and a soft signal when an unfinished task has been quiet for a while (PRD v2 §12.12).
 export function UpdateBadge({ task, updates, off }: { task: Task; updates: TaskUpdate[]; off: DaysOff }) {
   if (task.status === "Selesai") return null;
-  const missed = missedDays(task, updates, off);
+  const last = updates.filter((u) => u.task === task.id).map((u) => u.date).sort().at(-1);
+  const quiet = quietDays(task, updates, off);
   const free = dayOff(task.assignee, today, off);
   return (
     <span className="inline-flex flex-wrap gap-1">
-      {updatedToday(task.id, updates) ? <Chip tone="green">✓ Lapor hari ini</Chip> : free ? <Chip tone="gray">{free}</Chip> : <Chip tone="amber">Belum lapor hari ini</Chip>}
-      {missed > 0 && <Chip tone="red">Bolong {missed} hari</Chip>}
+      {last === today ? <Chip tone="green">✓ Update hari ini</Chip> : <Chip tone="gray">{last ? `Update terakhir ${fmtDate(last)}` : "Belum ada update"}</Chip>}
+      {free && free !== "Akhir pekan" && <Chip tone="gray">{free}</Chip>}
+      {quiet >= QUIET_LIMIT && <Chip tone="amber">{quiet} hari kerja tanpa update</Chip>}
     </span>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ActivityLog, LeadHome, Members, TeamReports, TeamTasks } from "@/components/LeadViews";
 import OfficeView from "@/components/OfficeView";
-import { MyTasks, StaffHome } from "@/components/StaffViews";
+import { MyLeave, MyTasks, StaffHome } from "@/components/StaffViews";
 import { Login } from "@/components/Login";
 import { Logo } from "@/components/Logo";
 import { AccountMenu } from "@/components/AccountMenu";
@@ -12,7 +12,7 @@ import type { Person, Role } from "@/lib/mock";
 import { useStore } from "@/lib/store";
 import { type Profile, supabase } from "@/lib/supabase";
 
-export type View = "home" | "office" | "mytasks" | "tasks" | "reports" | "members" | "log";
+export type View = "home" | "office" | "mytasks" | "leave" | "tasks" | "reports" | "members" | "log";
 
 // 20×20 stroke icons (outline style).
 const ICON = {
@@ -21,6 +21,7 @@ const ICON = {
   tasks: "M4 3h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM6.5 10l2.5 2.5 4.5-5",
   report: "M5 2.5h7l3.5 3.5v11a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5v-14a.5.5 0 0 1 .5-.5zM7 9h6M7 12h6M7 15h4",
   log: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM10 6v4l2.5 2.5",
+  calendar: "M4 4.5h12a1 1 0 0 1 1 1V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1zM3 8.5h14M7 3v3M13 3v3",
   team: "M7.5 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13 3.3a3 3 0 0 1 0 5.4M15 12.3c1.8.7 3 2.4 3 4.7",
 };
 const Icon = ({ d }: { d: string }) => (
@@ -43,6 +44,7 @@ const MENU: Record<Role, typeof LEAD_MENU> = {
   staff: [
     { id: "home", label: "Beranda", icon: ICON.home },
     { id: "mytasks", label: "Tugas Saya", icon: ICON.tasks },
+    { id: "leave", label: "Izin & Libur", icon: ICON.calendar },
     { id: "office", label: "Kantor 3D", icon: ICON.office },
   ],
 };
@@ -157,6 +159,7 @@ function App({ profile }: { profile: Profile }) {
           <div className="mx-auto max-w-6xl px-4 pb-10 pt-6 md:px-6">
             {view === "home" && (viewer.role === "staff" ? <StaffHome {...props} /> : <LeadHome {...props} />)}
             {view === "mytasks" && <MyTasks {...props} />}
+            {view === "leave" && <MyLeave {...props} />}
             {view === "tasks" && <TeamTasks {...props} />}
             {view === "reports" && <TeamReports {...props} />}
             {view === "members" && <Members {...props} />}
