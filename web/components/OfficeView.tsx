@@ -3,28 +3,33 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import type { View } from "@/app/page";
-import { type DeskState, type Person, STATE_LABEL, deskState, reportLines, visiblePeople } from "@/lib/mock";
+import { ABSENCE_LABEL, type AbsenceKind, type DeskState, type Person, STATE_LABEL, deskState, reportLines, today, visiblePeople } from "@/lib/mock";
 import type { Store } from "@/lib/store";
 import { Avatar, ReportBody, DOT, Due, Progress, StateDot, StatusPill, UpdateBadge, btnGhostCls, fmtDate } from "./ui";
 
 // WebGL only exists in the browser, so the 3D scene is never server-rendered.
 const Office3D = dynamic(() => import("./Office3D"), {
   ssr: false,
-  loading: () => <p className="p-6 text-sm text-slate-600">Memuat kantor 3D…</p>,
+  loading: () => <p className="p-6 text-sm text-slate-600">Memuat kantor…</p>,
 });
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
+const AWAY_ICON: Record<AbsenceKind, string> = { izin: "💤", sakit: "🤒", cuti: "🌴", dinas: "✈️" };
 
 export default function OfficeView({ store, viewer }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const person = store.people.find((p) => p.id === selected) ?? null;
   // Everyone's desk is shown (from the directory); tasks and reports only load for people RLS lets you see.
   const canSee = (p: Person) => visiblePeople(viewer, store.people).some((v) => v.id === p.id);
+  // Approved leave today (RLS: only leave the viewer may see, so staff see only their own).
+  const away = Object.fromEntries(
+    store.off.absences.filter((a) => a.status === "disetujui" && a.start_date <= today && today <= a.end_date).map((a) => [a.person, `${AWAY_ICON[a.kind]} ${ABSENCE_LABEL[a.kind]}`]),
+  );
 
   return (
     <div className="glass flex h-full flex-col overflow-hidden rounded-3xl md:flex-row">
       <div className="relative min-h-[55vh] flex-1">
-        <Office3D people={store.people} tasks={store.tasks} selectedId={selected} onSelect={setSelected} />
+        <Office3D people={store.people} tasks={store.tasks} selectedId={selected} onSelect={setSelected} away={away} />
         <ul className="absolute right-3 top-3 space-y-1 rounded-xl border border-white/70 bg-white/60 p-3 text-xs shadow-lg shadow-blue-900/10 backdrop-blur-xl">
           {(Object.keys(STATE_LABEL) as DeskState[]).map((s) => (
             <li key={s} className="flex items-center gap-2">
@@ -39,7 +44,7 @@ export default function OfficeView({ store, viewer }: Props) {
       </div>
       <aside className="w-full shrink-0 overflow-y-auto border-t border-white/70 bg-white/45 md:w-80 md:border-l md:border-t-0">
         {person ? (
-          <Detail store={store} person={person} full={canSee(person)} onClose={() => setSelected(null)} />
+          <Detail store={store} person={person} full={canSee(person)} away={away[person.id]} onClose={() => setSelected(null)} />
         ) : (
           <p className="p-5 text-sm text-slate-600">Klik meja seseorang untuk melihat tugas dan laporannya.</p>
         )}
@@ -48,7 +53,7 @@ export default function OfficeView({ store, viewer }: Props) {
   );
 }
 
-function Detail({ store, person, full, onClose }: { store: Store; person: Person; full: boolean; onClose: () => void }) {
+function Detail({ store, person, full, away, onClose }: { store: Store; person: Person; full: boolean; away?: string; onClose: () => void }) {
   const mine = store.tasks.filter((t) => t.assignee === person.id);
   const report = store.reports.filter((r) => r.person === person.id).sort((a, b) => b.date.localeCompare(a.date))[0];
   return (
@@ -58,6 +63,7 @@ function Detail({ store, person, full, onClose }: { store: Store; person: Person
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold">{person.name}</h2>
           <p className="text-sm text-slate-600">{person.title}</p>
+          {away && <p className="mt-1 text-xs font-medium text-slate-700">Hari ini: {away}</p>}
         </div>
         <button onClick={onClose} className="rounded-md px-2 py-0.5 text-slate-600 hover:bg-slate-100" aria-label="Tutup detail">✕</button>
       </div>

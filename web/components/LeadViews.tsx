@@ -9,6 +9,7 @@ import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
 import { AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody } from "./ui";
 import { TaskLinks } from "./TaskLinks";
+import { CheckpointChip, Checkpoints, TargetSelect, TargetsPanel } from "./Targets";
 import { AbsenceCard, AbsenceRequests, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
@@ -127,7 +128,7 @@ export function LeadHome({ store, viewer, go }: Props) {
             {states.map((st, i) => <span key={i} className={`h-3 w-3 rounded-full ring-2 ring-white ${DOT[st]}`} />)}
           </div>
           <div>
-            <h2 className="font-semibold text-blue-950">Kantor 3D</h2>
+            <h2 className="font-semibold text-blue-950">Kantor</h2>
             <p className="text-sm text-slate-700">
               {team.length} meja · {states.filter((x) => x === "late").length} merah · {states.filter((x) => x === "soon").length} kuning · {states.filter((x) => x === "ok").length} aman
             </p>
@@ -201,6 +202,7 @@ export function TeamTasks({ store, viewer }: Props) {
   const [status, setStatus] = useState<TaskStatus | "open" | "all">("open");
   const [showForm, setShowForm] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
+  const [view, setView] = useState<"tasks" | "targets">("tasks");
   const shown = store.tasks
     .filter((t) => ids.has(t.assignee))
     .filter((t) => who === "all" || t.assignee === who)
@@ -210,9 +212,13 @@ export function TeamTasks({ store, viewer }: Props) {
   return (
     <>
       <PageHeader title="Tugas Tim" desc="Yang dipantau tenggat; update progres dari anggota jadi riwayat pengerjaan. Klik baris untuk riwayat & ubah tenggat.">
-        <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas baru"}</button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs value={view} onChange={setView} items={[["tasks", "Tugas"], ["targets", `Target (${store.targets.length})`]]} />
+          {view === "tasks" && <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas baru"}</button>}
+        </div>
       </PageHeader>
 
+      {view === "targets" ? <TargetsPanel store={store} viewer={viewer} /> : <>
       {showForm && <NewTask store={store} team={team} onDone={() => setShowForm(false)} />}
 
       <div className="mb-3 grid gap-2 sm:grid-cols-[220px_200px]">
@@ -238,7 +244,7 @@ export function TeamTasks({ store, viewer }: Props) {
                 <th className="px-4 py-2.5 font-medium">Anggota</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
                 <th className="w-40 px-4 py-2.5 font-medium">Progres</th>
-                <th className="px-4 py-2.5 font-medium">Laporan harian</th>
+                <th className="px-4 py-2.5 font-medium">Update</th>
                 <th className="px-4 py-2.5 font-medium">Tenggat</th>
               </tr>
             </thead>
@@ -252,6 +258,7 @@ export function TeamTasks({ store, viewer }: Props) {
                         {t.title}
                       </button>
                       {t.side && <span className="ml-2"><Chip tone="gray">Sampingan</Chip></span>}
+                      <CheckpointChip store={store} task={t.id} />
                     </td>
                     <td className="px-4 py-3 text-slate-700">{nameOf(store, t.assignee)}</td>
                     <td className="px-4 py-3"><StatusPill status={t.status} /></td>
@@ -262,20 +269,34 @@ export function TeamTasks({ store, viewer }: Props) {
                   {openId === t.id && (
                     <tr className="bg-white/30">
                       <td colSpan={6} className="px-4 py-4">
-                        <div className="grid gap-5 md:grid-cols-[240px_1fr]">
-                          <div className="space-y-3 text-sm">
-                            {t.description && <p className="text-slate-700">{t.description}</p>}
-                            <p className="text-xs text-slate-700">Mulai {fmtDate(t.created)}</p>
-                            <DueEditor store={store} id={t.id} due={t.due} min={t.created} />
-                            <div>
-                              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-700">Lampiran</h3>
-                              <TaskLinks store={store} task={t.id} me={viewer.id} leader />
+                        <div className="space-y-4">
+                          {/* settings in one row: start, deadline, target */}
+                          <div className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-3">
+                            <div className="text-sm">
+                              <div className="text-xs font-medium text-slate-700">Mulai</div>
+                              <div className="mt-2 font-medium text-blue-950">{fmtDate(t.created)}</div>
+                              {t.description && <p className="mt-2 text-xs text-slate-700">{t.description}</p>}
                             </div>
+                            <DueEditor store={store} id={t.id} due={t.due} min={t.created} />
+                            <label className="block text-xs font-medium text-slate-700">
+                              Target
+                              <div className="mt-1"><TargetSelect store={store} value={t.target} onChange={(v) => store.setTaskTarget(t.id, v)} /></div>
+                            </label>
                           </div>
-                          <div>
-                            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat laporan</h3>
-                            <Timeline taskId={t.id} updates={store.updates} />
+                          <div className="grid gap-4 md:grid-cols-2">
+                            <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
+                              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Checkpoint</h3>
+                              <Checkpoints store={store} task={t.id} canPlan canTick />
+                            </section>
+                            <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
+                              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat update</h3>
+                              <Timeline taskId={t.id} updates={store.updates} />
+                            </section>
                           </div>
+                          <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
+                            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Lampiran</h3>
+                            <TaskLinks store={store} task={t.id} me={viewer.id} leader />
+                          </section>
                         </div>
                       </td>
                     </tr>
@@ -286,6 +307,7 @@ export function TeamTasks({ store, viewer }: Props) {
           </table>
         </Card>
       )}
+      </>}
     </>
   );
 }
@@ -318,6 +340,8 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
   const [assignee, setAssignee] = useState(team[0]?.id ?? "");
   const [due, setDue] = useState(inDays(7));
   const [description, setDescription] = useState("");
+  const [target, setTarget] = useState<number | null>(null);
+  const [steps, setSteps] = useState<{ title: string; due: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (team.length === 0) return <Empty>Belum ada anggota untuk diberi tugas.</Empty>;
@@ -328,7 +352,7 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           e.preventDefault();
           if (!title.trim() || !assignee || busy) return;
           setBusy(true);
-          const err = await store.addTask({ title: title.trim(), assignee, due, description: description.trim() });
+          const err = await store.addTask({ title: title.trim(), assignee, due, description: description.trim(), target }, steps.filter((c) => c.title.trim()).map((c) => ({ ...c, title: c.title.trim() })));
           setBusy(false);
           if (err) setError(err);
           else onDone();
@@ -354,6 +378,21 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           Rincian <span className="text-slate-600">(opsional)</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Apa yang diharapkan, batasan, kontak terkait" className={`${inputCls} mt-1`} />
         </label>
+        <label className="text-xs text-slate-600 sm:col-span-2">
+          Target <span className="text-slate-600">(opsional)</span>
+          <div className="mt-1"><TargetSelect store={store} value={target} onChange={setTarget} /></div>
+        </label>
+        <div className="space-y-2 text-xs text-slate-600 sm:col-span-4">
+          <div>Checkpoint <span className="text-slate-600">(opsional; kalau diisi, progres dihitung dari checkpoint yang dicentang)</span></div>
+          {steps.map((c, i) => (
+            <div key={i} className="flex gap-2">
+              <input value={c.title} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} placeholder={`Checkpoint ${i + 1}`} aria-label={`Judul checkpoint ${i + 1}`} className={`${inputCls} min-w-0 flex-1`} />
+              <input type="date" value={c.due} max={due} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, due: e.target.value } : x)))} aria-label={`Tanggal checkpoint ${i + 1}`} className={`${inputCls} !w-40 shrink-0`} />
+              <button type="button" className="shrink-0 px-2 text-slate-600 hover:text-red-700" aria-label={`Hapus checkpoint ${i + 1}`} onClick={() => setSteps(steps.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <button type="button" className={`${btnGhostCls} text-xs`} onClick={() => setSteps([...steps, { title: "", due }])}>+ Checkpoint</button>
+        </div>
         {error && <p role="alert" className="text-sm text-red-700 sm:col-span-4">{error}</p>}
       </form>
     </Card>
@@ -381,7 +420,7 @@ export function TeamReports({ store, viewer }: Props) {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {team.map((p) => {
-            const k = kpi(p.id, store.tasks, store.updates, from, today);
+            const k = kpi(p.id, store.tasks, store.updates, from, today, store.checkpoints);
             const last = lastUpdateOf(p.id, store.tasks, store.updates);
             const off = dayOff(p.id, date, store.off);
             const dept = store.departments.find((d) => d.id === p.department_id)?.name;
@@ -453,7 +492,7 @@ function MemberPage({ store, person, viewer, date, onBack }: { store: Store; per
 // What the member worked on in the last N days, one row per task touched.
 function PeriodView({ store, person, days }: { store: Store; person: Person; days: number }) {
   const from = addDays(today, -(days - 1));
-  const k = kpi(person.id, store.tasks, store.updates, from, today);
+  const k = kpi(person.id, store.tasks, store.updates, from, today, store.checkpoints);
   const rows = store.tasks
     .filter((t) => t.assignee === person.id)
     .map((t) => ({ t, ups: store.updates.filter((u) => u.task === t.id && u.date >= from).sort((a, b) => b.date.localeCompare(a.date)) }))
@@ -523,7 +562,7 @@ function MemberTasks({ store, person }: { store: Store; person: Person }) {
 function KpiView({ store, person }: { store: Store; person: Person }) {
   const [days, setDays] = useState<"30" | "90">("30");
   const from = addDays(today, -(Number(days) - 1));
-  const k = kpi(person.id, store.tasks, store.updates, from, today);
+  const k = kpi(person.id, store.tasks, store.updates, from, today, store.checkpoints);
   const pctOr = (v: number | null) => (v === null ? "–" : `${v}%`);
   return (
     <div className="space-y-4">
@@ -535,6 +574,7 @@ function KpiView({ store, person }: { store: Store; person: Person }) {
         <Stat label="Jumlah update" value={k.updates} hint="info saja, bukan kewajiban harian" />
         <Stat label="Pernah terkendala" value={k.blocked} tone={k.blocked ? "amber" : "default"} />
         <Stat label="Tugas sampingan" value={k.side} hint="ditambah sendiri" />
+        <Stat label="Checkpoint tepat waktu" value={pctOr(k.checkpointOnTime)} hint="dicentang paling lambat tanggalnya" />
       </div>
       <p className="text-xs text-slate-700">{fmtDate(from)} – {fmtDate(today)}. Dihitung dari data tugas dan update, bukan dari AI. Ini bahan diskusi, bukan nilai akhir.</p>
     </div>
@@ -607,7 +647,7 @@ export function Members({ store, viewer }: Props) {
   tabs.push(["off", "Libur & izin"]);
   return (
     <>
-      <PageHeader title="Anggota" desc="Akun dibuat di sini (tanpa pendaftaran umum). Setiap anggota otomatis dapat meja di kantor 3D.">
+      <PageHeader title="Anggota" desc="Akun dibuat di sini (tanpa pendaftaran umum). Setiap anggota otomatis dapat meja di kantor.">
         <Tabs value={tab} onChange={setTab} items={tabs} />
       </PageHeader>
       {tab === "add" && <AddMember store={store} viewer={viewer} onDone={() => setTab("list")} />}
@@ -778,7 +818,7 @@ function AddMember({ store, viewer, onDone }: { store: Store; viewer: Person; on
         <ul className="list-disc space-y-2 pl-4">
           <li>Anggota masuk dengan <b>username</b> dan <b>password</b> ini. Sampaikan langsung ke orangnya.</li>
           <li><b>Kadep</b> melihat dan memberi tugas ke staff departemennya. <b>Staff</b> hanya melihat tugas dan laporannya sendiri.</li>
-          <li>Setiap anggota otomatis dapat meja di Kantor 3D.</li>
+          <li>Setiap anggota otomatis dapat meja di Kantor.</li>
           <li>Lupa password? Reset dari tab Daftar.</li>
         </ul>
       </aside>
@@ -825,8 +865,14 @@ function Departments({ store }: { store: Store }) {
 const ACTION: Record<string, (e: LogEntry, who: string, title: string) => string> = {
   tugas_dibuat: (e, who) => (e.actor === e.subject ? `menambah tugas sampingan “${e.detail.judul}”` : `memberi tugas “${e.detail.judul}” ke ${who}`),
   tugas_dihapus: (e, who) => `menghapus tugas “${e.detail.judul}” milik ${who}`,
-  lampiran_ditambah: (e, _w, title) => `melampirkan link “${e.detail.judul}” di “${title}”`,
+  lampiran_ditambah: (e, _w, title) => `melampirkan ${e.detail.jenis === "file" ? "file" : "link"} “${e.detail.judul}” di “${title}”`,
   lampiran_dihapus: (e, _w, title) => `menghapus lampiran “${e.detail.judul}” dari “${title}”`,
+  target_dibuat: (e) => `membuat target “${e.detail.judul}”`,
+  target_dihapus: (e) => `menghapus target “${e.detail.judul}”`,
+  checkpoint_ditambah: (e, _w, title) => `menambah checkpoint “${e.detail.judul}” di “${title}”`,
+  checkpoint_dihapus: (e, _w, title) => `menghapus checkpoint “${e.detail.judul}” dari “${title}”`,
+  checkpoint_selesai: (e, _w, title) => `mencentang checkpoint “${e.detail.judul}” di “${title}”`,
+  checkpoint_dibatalkan: (e, _w, title) => `membatalkan centang “${e.detail.judul}” di “${title}”`,
   tenggat_diubah: (e, _w, title) => `mengubah tenggat “${title}” dari ${e.detail.dari ? fmtDate(String(e.detail.dari)) : "tanpa tenggat"} ke ${fmtDate(String(e.detail.ke))}`,
   status_diubah: (e, _w, title) => `status “${title}”: ${e.detail.dari} → ${e.detail.ke}`,
   tugas_dialihkan: (_e, who, title) => `mengalihkan “${title}” ke ${who}`,

@@ -14,7 +14,11 @@ export type Task = {
   status: TaskStatus;
   progress: number;
   side: boolean; // added by the member themself, not assigned
+  target: number | null;
 };
+// Target → Task → Checkpoint (PRD §12.3). department null = whole division.
+export type Target = { id: number; title: string; period: "tahun" | "bulan"; start_date: string; end_date: string; department_id: number | null; created_by: string };
+export type Checkpoint = { id: number; task_id: number; title: string; due: string; done_at: string | null; done_by: string | null };
 // Far-future stand-in for "no deadline": never late, sorts last, no null checks at every comparison.
 export const NO_DUE = "9999-12-31";
 // One entry per task per workday: what was done, where it stands.

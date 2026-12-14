@@ -119,6 +119,14 @@ select t.refused($$insert into task_links (task_id, title, url) values (2, 'X', 
 select t.refused($$insert into task_links (task_id, title, url, added_by) values (1, 'X', 'https://x.com', '00000000-0000-0000-0000-0000000000a2')$$, 'staff adds a link in a colleague''s name');
 select t.refused($$update task_links set url = 'https://jahat.com'$$, 'staff edits a link');
 select t.ok(t.n($$select * from activity_logs where action = 'lampiran_ditambah'$$) = 1, 'adding a link is logged');
+select t.ok(t.affected($$insert into storage.objects (bucket_id, name) values ('lampiran', '1/r1/laporan.pdf')$$) = 1, 'staff uploads a file to their task folder');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('lampiran', '2/r1/x.pdf')$$, 'staff uploads into someone else''s task folder');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('lampiran', 'lepas/x.pdf')$$, 'staff uploads outside any task folder');
+select t.ok(t.affected($$update storage.objects set name = '1/r1/ganti.pdf'$$) = 0, 'staff cannot overwrite or rename a file');
+select t.ok(t.affected($$insert into task_links (task_id, title, file_path, size) values (1, 'laporan.pdf', '1/r1/laporan.pdf', 1000)$$) = 1, 'staff lists the file on their task');
+select t.refused($$insert into task_links (task_id, title, file_path, size) values (1, 'x.pdf', '2/r1/x.pdf', 10)$$, 'a file row pointing into another task''s folder');
+select t.refused($$insert into task_links (task_id, title, url, file_path, size) values (1, 'x', 'https://x.com', '1/r1/x.pdf', 10)$$, 'a row that is both link and file');
+select t.refused($$insert into task_links (task_id, title, file_path, size) values (1, 'besar.pdf', '1/r1/besar.pdf', 20000000)$$, 'a file over 10 MB');
 select t.ok(t.n('select * from holidays') = 1, 'staff reads the holiday list');
 select t.refused($$insert into holidays (date, name) values ('2026-12-26', 'Libur palsu')$$, 'staff adds a holiday');
 select t.ok(t.affected('delete from holidays') = 0, 'staff cannot remove a holiday');
@@ -149,6 +157,7 @@ select t.ok(t.n('select * from daily_reports') = 0, 'staff cannot read a colleag
 select t.ok(t.n('select * from task_updates') = 0, 'staff cannot read a colleague''s progress');
 select t.ok(t.n('select * from activity_logs where subject <> auth.uid()') = 0, 'staff cannot read a colleague''s activity');
 select t.ok(t.n('select * from task_links') = 0, 'staff cannot read a colleague''s links');
+select t.ok(t.n($$select * from storage.objects$$) = 0 and t.affected('delete from storage.objects') = 0, 'staff cannot read or remove a colleague''s files');
 select t.ok(t.n('select * from absences') = 0, 'staff cannot read a colleague''s leave');
 
 -- ------------------------------------------------ kadep B (other department)
@@ -158,6 +167,7 @@ set role authenticated;
 select t.ok(t.n('select * from daily_reports') = 0, 'kadep B cannot read department A reports');
 select t.ok(t.n('select * from task_updates') = 0, 'kadep B cannot read department A progress');
 select t.ok(t.n('select * from task_links') = 0 and t.affected('delete from task_links') = 0, 'kadep B cannot read or remove department A links');
+select t.ok(t.n($$select * from storage.objects$$) = 0 and t.affected('delete from storage.objects') = 0, 'kadep B cannot read or remove department A files');
 select t.ok(t.n('select * from profiles') = 2, 'kadep B sees only their own department');
 select t.ok(t.n('select * from absences') = 0 and t.affected('delete from absences') = 0, 'kadep B cannot read or remove department A leave');
 select t.refused(format('select public.decide_absence(%s, true)', :reqid), 'kadep B approves a department A request');
@@ -173,10 +183,12 @@ reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from daily_reports') = 1, 'kadep reads their staff''s report');
 select t.ok(t.n('select * from task_updates') = 3, 'kadep reads their staff''s progress (incl. a side task)');
-select t.ok(t.n('select * from task_links') = 1, 'kadep sees their staff''s links');
+select t.ok(t.n('select * from task_links') = 2, 'kadep sees their staff''s links and files');
 select t.ok(t.affected($$insert into task_links (task_id, title, url) values (1, 'Catatan kadep', 'http://intranet/doc')$$) = 1, 'kadep attaches a link to their staff''s task');
 select t.ok(t.affected($$delete from task_links where title = 'Laporan AP'$$) = 1, 'kadep removes a staff link');
 select t.ok(t.n($$select * from activity_logs where action = 'lampiran_dihapus'$$) = 1, 'removing a link is logged');
+select t.ok(t.n($$select * from storage.objects$$) = 1, 'kadep can download their staff''s file');
+select t.ok(t.affected($$delete from storage.objects where name = '1/r1/laporan.pdf'$$) = 1, 'kadep removes a staff file');
 select t.ok(t.affected($$insert into ai_jobs (kind, target, period_start, period_end) values ('rekap_anggota', '00000000-0000-0000-0000-0000000000a1', app.today() - 7, app.today())$$) = 1, 'kadep asks a recap of their staff');
 select public.decide_absence(:reqid, true);
 select t.ok((select status = 'disetujui' and decided_by = auth.uid() from absences where id = :reqid), 'kadep approves their staff''s request');
@@ -204,6 +216,56 @@ select t.ok((select status = 'disetujui' from absences where kind = 'cuti'), 'th
 select t.ok(t.n('select * from tasks') = 6, 'kadiv sees every task (incl. a side task)');
 select t.ok(t.affected('update tasks set due = due + 1 where id = 3') = 1, 'kadiv moves the kadep''s deadline');
 select t.ok(t.n($$select * from activity_logs where action in ('tenggat_diubah', 'status_diubah', 'tugas_dibuat', 'anggota_ditambah', 'anggota_dinonaktifkan', 'ai_diminta')$$) >= 6, 'deadline, status, task, member and AI events are logged');
+
+-- ------------------------------------------------ targets & checkpoints (PRD §12.3)
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected($$insert into targets (title, period, start_date, end_date, department_id) values ('Digitalisasi arsip', 'tahun', '2027-01-01', '2027-12-31', 1)$$) = 1, 'kadep sets a target for their department');
+select t.refused($$insert into targets (title, period, start_date, end_date, department_id) values ('X', 'bulan', '2027-01-01', '2027-01-31', 2)$$, 'kadep sets a target for department B');
+select t.refused($$insert into targets (title, period, start_date, end_date) values ('X', 'tahun', '2027-01-01', '2027-12-31')$$, 'kadep sets a division-wide target');
+select t.refused($$insert into targets (title, period, start_date, end_date, department_id) values ('X', 'tahun', '2027-12-31', '2027-01-01', 1)$$, 'target ending before it starts');
+select id as tgt from targets \gset
+select t.ok(t.affected(format('update tasks set target_id = %s where id = 1', :tgt)) = 1, 'kadep links their staff''s task to the target');
+select t.ok(t.affected($$insert into checkpoints (task_id, title, due) values (1, 'Gedung A', app.today() + 1), (1, 'Gedung B', app.today() + 3)$$) = 2, 'kadep adds checkpoints to their staff''s task');
+select t.ok((select progress = 0 from tasks where id = 1), 'a task with checkpoints takes its progress from them');
+select id as cp1 from checkpoints where title = 'Gedung A' \gset
+
+\set who :kadepB
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from targets') = 0 and t.affected('delete from targets') = 0, 'kadep B cannot see or remove department A targets');
+select t.refused(format('update tasks set target_id = %s where id = 2', :tgt), 'kadep B links a task to a department A target');
+select t.ok(t.n('select * from checkpoints') = 0, 'kadep B cannot see department A checkpoints');
+select t.refused($$insert into checkpoints (task_id, title, due) values (1, 'X', app.today())$$, 'kadep B adds a checkpoint to department A work');
+select t.refused(format('select public.tick_checkpoint(%s, true)', :cp1), 'kadep B ticks a department A checkpoint');
+
+\set who :staffA1
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from targets') = 1, 'staff sees their department''s target');
+select t.refused($$insert into checkpoints (task_id, title, due) values (1, 'X', app.today())$$, 'staff adds a checkpoint to an assigned task');
+select t.ok(t.affected($$insert into checkpoints (task_id, title, due) select id, 'Kabel', app.today() from tasks where title = 'Bantu pasang printer'$$) = 1, 'staff adds a checkpoint to their own side task');
+select t.refused($$update checkpoints set done_at = now()$$, 'staff ticks by editing the row');
+select public.tick_checkpoint(:cp1, true);
+select t.ok((select progress = 50 and status = 'Dikerjakan' from tasks where id = 1), 'ticking 1 of 2 checkpoints = 50%');
+select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Hampir', 90, 'Dikerjakan')
+  on conflict (task_id, date) do update set note = excluded.note, progress = excluded.progress, status = excluded.status$$) = 1
+  and (select progress = 50 from tasks where id = 1), 'a progress update cannot override the checkpoint count');
+select public.tick_checkpoint((select id from checkpoints where title = 'Gedung B'), true);
+select t.ok((select progress = 100 and status = 'Selesai' from tasks where id = 1), 'all checkpoints ticked = done');
+select public.tick_checkpoint(:cp1, false);
+select t.ok((select progress = 50 and status = 'Dikerjakan' from tasks where id = 1), 'unticking reopens the task');
+select t.ok(t.affected('delete from checkpoints where task_id = 1') = 0, 'staff cannot remove checkpoints of an assigned task');
+select t.ok(t.n($$select * from activity_logs where action = 'checkpoint_selesai'$$) = 2
+  and t.n($$select * from activity_logs where action = 'checkpoint_dibatalkan'$$) = 1, 'ticking and unticking are logged');
+
+\set who :kadiv
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected($$insert into targets (title, period, start_date, end_date) values ('Target divisi', 'tahun', '2027-01-01', '2027-12-31')$$) = 1, 'kadiv sets a division-wide target');
+select t.ok(t.affected(format('delete from targets where id = %s', :tgt)) = 1, 'kadiv removes a department target');
+select t.ok((select target_id is null from tasks where id = 1), 'removing a target keeps its tasks');
 
 -- ------------------------------------------------ anonymous visitor
 reset role; set request.jwt.claim.sub = '';

@@ -9,6 +9,7 @@ import {
   btnCls, btnGhostCls, fmtDate, inputCls, selectCls,
 } from "./ui";
 import { TaskLinks } from "./TaskLinks";
+import { CheckpointChip, Checkpoints } from "./Targets";
 import { AbsenceCard, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
@@ -73,7 +74,7 @@ export function StaffHome({ store, viewer, go }: Props) {
         </Card>
         <Card className="flex flex-col p-5">
           <h2 className="font-semibold text-blue-950">Meja kamu</h2>
-          <p className="mt-1 text-sm text-slate-700">Status di kantor 3D</p>
+          <p className="mt-1 text-sm text-slate-700">Status di kantor</p>
           <p className="my-4 text-sm font-medium"><StateDot state={deskState(viewer.id, store.tasks)} label /></p>
           <button className={`${btnCls} mt-auto`} onClick={() => go("office")}>Masuk kantor →</button>
         </Card>
@@ -135,6 +136,7 @@ export function MyTasks({ store, viewer }: Props) {
                     {t.side && <Chip tone="gray">Sampingan</Chip>}
                     <Due due={t.due} done={t.status === "Selesai"} />
                     <span>Mulai {fmtDate(t.created)}</span>
+                    <CheckpointChip store={store} task={t.id} />
                   </div>
                   {t.description && <p className="mt-2 text-sm text-slate-700">{t.description}</p>}
                 </div>
@@ -215,12 +217,15 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (patch: Partial<DailyEntry>) => setEntry((e) => normalize({ ...e, ...patch }));
+  // With checkpoints, progress and "Selesai" come from the ticks (the database recalculates them).
+  const ticked = store.checkpoints.some((c) => c.task_id === t.id);
 
   return (
     <>
       <button className="mb-3 text-sm font-semibold text-blue-700 hover:underline" onClick={onDone}>← Tugas Saya</button>
       <PageHeader title="Update progres" desc={`${fmtDate(today)} · tulis singkat apa yang dikerjakan.`} />
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid items-start gap-4 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-4">
         <Card className="p-5">
           <div className="mb-4">
             <div className="text-lg font-semibold text-blue-950">{t.title}</div>
@@ -260,9 +265,12 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
               <label className="text-sm font-medium">
                 Status
                 <select value={entry.status} onChange={(e) => set({ status: e.target.value as TaskStatus })} className={`${selectCls} mt-1`}>
-                  {STATUSES.filter((s) => s !== "Belum mulai").map((s) => <option key={s}>{s}</option>)}
+                  {STATUSES.filter((s) => s !== "Belum mulai" && !(ticked && s === "Selesai")).map((s) => <option key={s}>{s}</option>)}
                 </select>
               </label>
+              {ticked ? (
+                <p className="text-sm text-slate-700">Progres {t.progress}%, dihitung dari checkpoint. Centang di samping saat checkpoint-nya beres.</p>
+              ) : (
               <label className="text-sm font-medium">
                 Progres
                 <div className="mt-1 flex items-center gap-3">
@@ -279,6 +287,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
                   <span className="w-12 text-right tabular-nums text-slate-800">{entry.progress}%</span>
                 </div>
               </label>
+              )}
             </div>
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <div className="flex gap-2">
@@ -287,11 +296,19 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
             </div>
           </form>
         </Card>
-        <div className="space-y-4">
           <Card className="p-5">
-            <h2 className="mb-3 text-sm font-semibold text-blue-950">Lampiran</h2>
+            <h2 className="mb-1 text-sm font-semibold text-blue-950">Lampiran</h2>
+            <p className="mb-3 text-xs text-slate-700">Bukti kerja: link Drive atau file. File dicek dulu di layar sebelum diunggah, dan atasan bisa membukanya tanpa mengunduh. Semua file tetap tersimpan (tidak tertimpa saat update berikutnya), terbaru di atas.</p>
             <TaskLinks store={store} task={t.id} me={t.assignee} />
           </Card>
+        </div>
+        <div className="space-y-4">
+          {(ticked || t.side) && (
+            <Card className="p-5">
+              <h2 className="mb-3 text-sm font-semibold text-blue-950">Checkpoint</h2>
+              <Checkpoints store={store} task={t.id} canPlan={t.side} canTick />
+            </Card>
+          )}
           <Card className="p-5">
             <h2 className="mb-3 text-sm font-semibold text-blue-950">Riwayat tugas ini</h2>
             <Timeline taskId={t.id} updates={store.updates} />

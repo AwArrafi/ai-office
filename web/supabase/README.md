@@ -12,11 +12,13 @@ Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Of
   - `20261212000000_look.sql`: template tampilan (avatar 2D + figur 3D). Tiap orang hanya bisa mengganti tampilannya sendiri lewat `set_my_look`.
   - `20261212010000_days_off.sql`: kalender libur kantor (Kadiv/Kadep) dan izin/sakit/cuti/dinas per orang (orangnya sendiri atau pimpinannya). Hari itu tidak wajib lapor.
   - `20261212020000_absence_approval.sql`: izin lewat pengajuan. Staff mengajukan, pimpinan yang berhak (`decide_absence`) menyetujui/menolak; dicatat pimpinan langsung = disetujui. Hanya yang disetujui dihitung libur.
+  - `20261214000000_task_files.sql`: lampiran file. Bucket Storage privat `lampiran` (maks 10 MB, PDF/Office/gambar/teks/zip), file di folder `<id tugas>/…`, aturan akses sama dengan lampiran link; dicatat di `task_links` (`file_path`, `size`). Tes lokal memakai tiruan `storage` di `auth_stub.sql`.
+  - `20261214010000_targets_checkpoints.sql`: target (Kadiv/Kadep), `tasks.target_id`, checkpoint per tugas; progres otomatis dari checkpoint (`sync_progress`), centang lewat `tick_checkpoint`.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)
 
-Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 117 cek lulus.
+Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 154 cek lulus.
 
 - **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemennya sendiri. Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
 - **Staff** hanya melihat miliknya sendiri. Dia hanya bisa membuat tugas sampingan untuk dirinya sendiri (mulai hari ini, tanpa tenggat); dia tidak bisa mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.

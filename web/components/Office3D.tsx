@@ -44,14 +44,15 @@ const STAFF_SEATS: { x: number; z: number; f: 1 | -1 }[] = [
   { x: -6.3, z: 3.9, f: -1 }, { x: -4.7, z: 3.9, f: -1 }, { x: 4.7, z: 3.9, f: -1 }, { x: 6.3, z: 3.9, f: -1 },
 ];
 
-type Props = { people: Person[]; tasks: Task[]; selectedId: string | null; onSelect: (id: string) => void };
+// away: person id → reason (Sakit, Cuti, ...) for approved leave today; their figure dozes at the desk.
+type Props = { people: Person[]; tasks: Task[]; selectedId: string | null; onSelect: (id: string) => void; away?: Record<string, string> };
 
-export default function Office3D({ people, tasks, selectedId, onSelect }: Props) {
+export default function Office3D({ people, tasks, selectedId, onSelect, away = {} }: Props) {
   const kadiv = people.find((p) => p.role === "kadiv");
   const kadep = people.find((p) => p.role === "kadep");
   const staff = people.filter((p) => p.role === "staff").slice(0, STAFF_SEATS.length);
   const seat = (p: Person, position: V3, rot = 0) => (
-    <Workstation key={p.id} person={p} state={deskState(p.id, tasks)} position={position} rotation={rot} selected={selectedId === p.id} onSelect={onSelect} />
+    <Workstation key={p.id} person={p} state={deskState(p.id, tasks)} away={away[p.id]} position={position} rotation={rot} selected={selectedId === p.id} onSelect={onSelect} />
   );
 
   return (
@@ -446,9 +447,10 @@ function MovingCar({ z, dir, speed, start, color }: { z: number; dir: 1 | -1; sp
 
 /* ---------- a seat: desk, chair, figure, label ---------- */
 
-function Workstation({ person, state, position, rotation, selected, onSelect }: {
+function Workstation({ person, state, away, position, rotation, selected, onSelect }: {
   person: Person;
   state: DeskState;
+  away?: string;
   position: V3;
   rotation: number;
   selected: boolean;
@@ -471,14 +473,14 @@ function Workstation({ person, state, position, rotation, selected, onSelect }: 
     >
       <group rotation-y={rotation}>
         {selected && <Ring color="#2563eb" z={-0.4} />}
-        {state === "late" && <PulseRing z={-0.4} />}
-        <Desk wide={boss} />
+        {state === "late" && !away && <PulseRing z={-0.4} />}
+        <Desk wide={boss} off={!!away} />
         <OfficeChair z={-0.75} />
-        <Figure person={person} z={-0.75} />
+        <Figure person={person} z={-0.75} asleep={!!away} />
       </group>
       <Label
-        text={person.name}
-        dot={STATE_COLOR[state]}
+        text={away ? `${person.name} · ${away}` : person.name}
+        dot={away ? "#94a3b8" : STATE_COLOR[state]}
         position={[0, 2.5, rotation ? 0.75 : -0.75]}
         selected={selected}
       />
@@ -486,7 +488,7 @@ function Workstation({ person, state, position, rotation, selected, onSelect }: 
   );
 }
 
-function Desk({ wide }: { wide: boolean }) {
+function Desk({ wide, off = false }: { wide: boolean; off?: boolean }) {
   const w = wide ? 2 : 1.5;
   return (
     <group>
@@ -500,7 +502,7 @@ function Desk({ wide }: { wide: boolean }) {
       <Block size={[0.8, 0.48, 0.05]} position={[0, 1.18, 0.15]} color={C.dark} round={0.015} />
       <mesh position={[0, 1.18, 0.12]} rotation-y={Math.PI}>
         <planeGeometry args={[0.72, 0.4]} />
-        <meshStandardMaterial color={C.screen} emissive={C.screen} emissiveIntensity={0.25} />
+        <meshStandardMaterial color={off ? C.dark : C.screen} emissive={C.screen} emissiveIntensity={off ? 0 : 0.25} />
       </mesh>
       <Block size={[0.55, 0.025, 0.18]} position={[0, 0.81, -0.18]} color="#8a8479" round={0.008} />
       <Cylinder radius={0.06} height={0.13} position={[w / 2 - 0.25, 0.86, -0.15]} color={C.card} />
@@ -523,13 +525,20 @@ function OfficeChair({ z }: { z: number }) {
 }
 
 // Seated chibi figure facing +z; origin on the floor under the seat.
-function Figure({ person, z }: { person: Person; z: number }) {
+// asleep: on leave today, slumped over the desk with eyes closed (still clickable).
+function Figure({ person, z, asleep = false }: { person: Person; z: number; asleep?: boolean }) {
   const arms = useRef<Group>(null);
   const head = useRef<Group>(null);
+  const body = useRef<Group>(null);
   const seed = [...person.id].reduce((a, ch) => a + ch.charCodeAt(0), 0); // stable per person
   const phase = seed * 1.7;
   useFrame(({ clock }) => {
     const t = clock.elapsedTime + phase;
+    if (asleep) {
+      if (body.current) body.current.rotation.x = 0.75 + Math.sin(t * 1.6) * 0.02; // slow breathing
+      return;
+    }
+    if (body.current) body.current.rotation.x = 0;
     if (arms.current) arms.current.position.y = Math.abs(Math.sin(t * 9)) * 0.015; // typing
     if (head.current) head.current.rotation.z = Math.sin(t * 0.8) * 0.06;
   });
@@ -550,6 +559,9 @@ function Figure({ person, z }: { person: Person; z: number }) {
           <Block size={[0.19, 0.1, 0.3]} position={[sx * 0.13, 0.08, 0.48]} color={C.shoes} round={0.04} />
         </group>
       ))}
+      {/* upper body pivots at the hips so it can lean onto the desk */}
+      <group ref={body} position={[0, 0.7, 0]}>
+      <group position={[0, -0.7, 0]}>
       {/* torso */}
       <Block size={[0.58, 0.58, 0.38]} position={[0, 0.96, 0]} color={shirt} round={0.1} />
       {!hijab && <Block size={[0.16, 0.14, 0.02]} position={[0, 1.18, 0.19]} rotation={[0, 0, Math.PI / 4]} color="#f1f5f9" />}
@@ -577,7 +589,7 @@ function Figure({ person, z }: { person: Person; z: number }) {
         )}
         {[-1, 1].map((sx) => (
           <group key={sx}>
-            <Oval scale={[0.03, 0.045, 0.02]} position={[sx * 0.1, 0.31, 0.27 + fz]} color={C.ink} />
+            <Oval scale={asleep ? [0.04, 0.008, 0.02] : [0.03, 0.045, 0.02]} position={[sx * 0.1, 0.3, 0.27 + fz]} color={C.ink} />
             {!hijab && <Oval scale={[0.05, 0.02, 0.01]} position={[sx * 0.17, 0.23, 0.255]} color="#d59a80" />}
             {look.glasses && (
               <>
@@ -607,6 +619,8 @@ function Figure({ person, z }: { person: Person; z: number }) {
             ))}
           </>
         )}
+      </group>
+      </group>
       </group>
     </group>
   );

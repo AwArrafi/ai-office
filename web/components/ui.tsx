@@ -5,7 +5,7 @@ import { type Look, lookOf } from "@/lib/look";
 export const DOT: Record<DeskState, string> = { late: "bg-red-500", soon: "bg-amber-500", ok: "bg-emerald-500" };
 
 export const inputCls =
-  "block w-full rounded-xl border border-slate-200/80 bg-white/70 px-3 py-2 text-sm shadow-inner shadow-slate-900/[0.02] placeholder:text-slate-500 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-sky-500/15";
+  "block w-full rounded-xl border border-slate-400/60 bg-white px-3 py-2 text-sm text-slate-900 shadow-inner shadow-slate-900/[0.04] placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/15";
 // Native select with the browser arrow replaced by a chevron, so it matches the inputs.
 export const selectCls = `${inputCls} select-chevron cursor-pointer appearance-none pr-9`;
 export const btnCls =

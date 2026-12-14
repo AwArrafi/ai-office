@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { type Absence, type AbsenceKind, type DaysOff, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
+import { type Absence, type AbsenceKind, type Checkpoint, type Target, type DaysOff, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
 import { supabase } from "./supabase";
 
 export type DailyEntry = { task: number; note: string; progress: number; status: TaskStatus };
 export type RecapDays = 7 | 30 | 90;
 export type Department = { id: number; name: string };
-export type TaskLink = { id: number; task_id: number; title: string; url: string; added_by: string; created_at: string };
+// A link (url) or an uploaded file (file_path in the "lampiran" bucket), never both.
+export type TaskLink = { id: number; task_id: number; title: string; url: string | null; file_path: string | null; size: number | null; added_by: string; created_at: string };
+export const MAX_FILE = 10 * 1024 * 1024;
 export type LogEntry = { id: number; actor: string | null; subject: string | null; action: string; object_id: number | null; detail: Record<string, unknown>; created_at: string };
 export type AiJob = { id: number; target: string; period_start: string; period_end: string; status: string; result: string | null; error: string | null; created_at: string };
 export type NewMember = { name: string; title: string; role: Role; gender: "l" | "p"; department_id: number | null; username: string; password: string };
@@ -18,7 +20,7 @@ export function normalize(e: DailyEntry): DailyEntry {
   return e;
 }
 
-type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff };
+type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; targets: Target[]; checkpoints: Checkpoint[] };
 const NO_DAYS_OFF: DaysOff = { holidays: [], absences: [] };
 type PgError = { message: string; code?: string } | null;
 
@@ -44,24 +46,26 @@ export function useStore() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences] = await Promise.all([
+    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints] = await Promise.all([
       supabase.rpc("directory"),
-      supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress"),
+      supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, target_id"),
       supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted"),
       supabase.from("daily_reports").select("id, staff_id, date, note"),
       supabase.from("departments").select("id, name").order("id"),
       supabase.from("activity_logs").select("id, actor, subject, action, object_id, detail, created_at").order("created_at", { ascending: false }).limit(300),
       supabase.from("ai_jobs").select("id, target, period_start, period_end, status, result, error, created_at").eq("kind", "rekap_anggota").order("created_at", { ascending: false }).limit(100),
-      supabase.from("task_links").select("id, task_id, title, url, added_by, created_at").order("created_at"),
+      supabase.from("task_links").select("id, task_id, title, url, file_path, size, added_by, created_at").order("created_at"),
       supabase.from("holidays").select("date, name").order("date"),
       supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }),
+      supabase.from("targets").select("id, title, period, start_date, end_date, department_id, created_by").order("end_date"),
+      supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by").order("due"),
     ]);
-    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences].find((r) => r.error)?.error;
+    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
     setError("");
     setData({
       people: dir.data as Person[],
-      tasks: tasks.data!.map(({ created_by, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee }) as Task),
+      tasks: tasks.data!.map(({ created_by, target_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, target: target_id }) as Task),
       updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted }) as TaskUpdate),
       reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note })),
       departments: departments.data as Department[],
@@ -69,6 +73,8 @@ export function useStore() {
       recaps: recaps.data as AiJob[],
       links: links.data as TaskLink[],
       off: { holidays: holidays.data as Holiday[], absences: absences.data as Absence[] },
+      targets: targets.data as Target[],
+      checkpoints: checkpoints.data as Checkpoint[],
     });
   }, []);
 
@@ -98,8 +104,24 @@ export function useStore() {
     recaps: data?.recaps ?? [],
     links: data?.links ?? [],
     off: data?.off ?? NO_DAYS_OFF,
+    targets: data?.targets ?? [],
+    checkpoints: data?.checkpoints ?? [],
     reload: load,
-    addTask: (t: Pick<Task, "title" | "assignee" | "due" | "description">) => run(supabase.from("tasks").insert(t)),
+    // Task plus its optional target and first checkpoints (a task with checkpoints gets its progress from them).
+    addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "target">, checkpoints: { title: string; due: string }[] = []) => {
+      const { target, ...rest } = t;
+      const { data, error } = await supabase.from("tasks").insert({ ...rest, target_id: target }).select("id").single();
+      if (error) return friendly(error);
+      if (checkpoints.length) return run(supabase.from("checkpoints").insert(checkpoints.map((c) => ({ ...c, task_id: data.id }))));
+      return after(null);
+    },
+    setTaskTarget: (id: number, target: number | null) => run(supabase.from("tasks").update({ target_id: target }).eq("id", id)),
+    // Targets: kadiv (division or any department) or kadep (own department); checked in the database.
+    addTarget: (t: Omit<Target, "id" | "created_by">) => run(supabase.from("targets").insert(t)),
+    removeTarget: (id: number) => run(supabase.from("targets").delete().eq("id", id)),
+    addCheckpoint: (task_id: number, title: string, due: string) => run(supabase.from("checkpoints").insert({ task_id, title, due })),
+    removeCheckpoint: (id: number) => run(supabase.from("checkpoints").delete().eq("id", id)),
+    tickCheckpoint: (id: number, done: boolean) => run(supabase.rpc("tick_checkpoint", { checkpoint_id: id, done })),
     // Work nobody assigned: the member adds it for themself, without a deadline. Returns the new task id.
     addSideTask: async (title: string, me: string): Promise<{ error: string | null; id?: number }> => {
       const { data, error } = await supabase.from("tasks").insert({ title, assignee: me, due: null }).select("id").single();
@@ -119,7 +141,27 @@ export function useStore() {
     },
     // RLS: the assignee or their leader; only http(s) links are accepted.
     addLink: (task_id: number, title: string, url: string) => run(supabase.from("task_links").insert({ task_id, title, url })),
-    removeLink: (id: number) => run(supabase.from("task_links").delete().eq("id", id)),
+    // The file goes to Storage first, then gets listed; if listing fails the file is removed again.
+    addFile: async (task_id: number, file: File) => {
+      if (file.size > MAX_FILE) return "File maksimal 10 MB. Untuk file besar, pakai link Google Drive.";
+      const path = `${task_id}/${crypto.randomUUID()}/${file.name.replace(/[^\w.\- ]+/g, "_").slice(-120)}`;
+      const up = await supabase.storage.from("lampiran").upload(path, file, { contentType: file.type || undefined });
+      if (up.error) return /mime|type/i.test(up.error.message) ? "Jenis file ini tidak diizinkan." : up.error.message;
+      const err = await run(supabase.from("task_links").insert({ task_id, title: file.name.slice(0, 200), file_path: path, size: file.size }));
+      if (err) await supabase.storage.from("lampiran").remove([path]);
+      return err;
+    },
+    // Short-lived link, made only when someone clicks; the bucket itself is private.
+    // The file itself for the in-app preview (RLS decides; nothing is saved to the user's disk).
+    fileBlob: async (path: string) => (await supabase.storage.from("lampiran").download(path)).data ?? null,
+    fileUrl: async (path: string) => (await supabase.storage.from("lampiran").createSignedUrl(path, 60, { download: true })).data?.signedUrl ?? null,
+    removeLink: async (l: TaskLink) => {
+      if (l.file_path) {
+        const { error } = await supabase.storage.from("lampiran").remove([l.file_path]);
+        if (error) return friendly(error);
+      }
+      return run(supabase.from("task_links").delete().eq("id", l.id));
+    },
     // Holidays: kadiv/kadep only. Leave: the person themself or their leader (RLS decides).
     addHoliday: (date: string, name: string) => run(supabase.from("holidays").insert({ date, name })),
     removeHoliday: (date: string) => run(supabase.from("holidays").delete().eq("date", date)),

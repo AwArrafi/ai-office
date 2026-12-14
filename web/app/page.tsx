@@ -17,7 +17,7 @@ export type View = "home" | "office" | "mytasks" | "leave" | "tasks" | "reports"
 // 20×20 stroke icons (outline style).
 const ICON = {
   home: "M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3.5v-4.5h-5V17H4a1 1 0 0 1-1-1z",
-  office: "M10 3 17 7v6l-7 4-7-4V7zM3 7l7 4 7-4M10 11v6",
+  office: "M4 17.5v-14a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v14M13 7.5h2.5a1 1 0 0 1 1 1v9M2.5 17.5h15M7 6h1M9.5 6h1M7 9h1M9.5 9h1M7 12h1M9.5 12h1M7.5 17.5V15h2.5v2.5",
   tasks: "M4 3h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM6.5 10l2.5 2.5 4.5-5",
   report: "M5 2.5h7l3.5 3.5v11a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5v-14a.5.5 0 0 1 .5-.5zM7 9h6M7 12h6M7 15h4",
   log: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM10 6v4l2.5 2.5",
@@ -32,7 +32,7 @@ const Icon = ({ d }: { d: string }) => (
 
 const LEAD_MENU: { id: View; label: string; icon: string }[] = [
   { id: "home", label: "Ringkasan", icon: ICON.home },
-  { id: "office", label: "Kantor 3D", icon: ICON.office },
+  { id: "office", label: "Kantor", icon: ICON.office },
   { id: "tasks", label: "Tugas Tim", icon: ICON.tasks },
   { id: "reports", label: "Laporan Tim", icon: ICON.report },
   { id: "members", label: "Anggota", icon: ICON.team },
@@ -45,7 +45,7 @@ const MENU: Record<Role, typeof LEAD_MENU> = {
     { id: "home", label: "Beranda", icon: ICON.home },
     { id: "mytasks", label: "Tugas Saya", icon: ICON.tasks },
     { id: "leave", label: "Izin & Libur", icon: ICON.calendar },
-    { id: "office", label: "Kantor 3D", icon: ICON.office },
+    { id: "office", label: "Kantor", icon: ICON.office },
   ],
 };
 
