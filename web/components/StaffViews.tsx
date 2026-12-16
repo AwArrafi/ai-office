@@ -8,8 +8,9 @@ import {
   Card, Chip, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge,
   btnCls, btnGhostCls, fmtDate, inputCls, selectCls,
 } from "./ui";
-import { TaskLinks } from "./TaskLinks";
+import { isDirection, TaskLinks } from "./TaskLinks";
 import { CheckpointChip, Checkpoints } from "./Targets";
+import { awaitsReply, Comments } from "./Comments";
 import { AbsenceCard, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
@@ -137,6 +138,8 @@ export function MyTasks({ store, viewer }: Props) {
                     <Due due={t.due} done={t.status === "Selesai"} />
                     <span>Mulai {fmtDate(t.created)}</span>
                     <CheckpointChip store={store} task={t.id} />
+                    {store.links.some((l) => l.task_id === t.id && isDirection(store, l)) && <Chip>📌 Ada arahan pimpinan</Chip>}
+                    {awaitsReply(store, t.id, t.assignee) && <Chip tone="amber">💬 Ada komentar, buka Riwayat</Chip>}
                   </div>
                   {t.description && <p className="mt-2 text-sm text-slate-700">{t.description}</p>}
                 </div>
@@ -154,7 +157,7 @@ export function MyTasks({ store, viewer }: Props) {
                   )}
                 </div>
               </div>
-              {openId === t.id && <div className="mt-4 border-t border-slate-900/5 pt-4"><Timeline taskId={t.id} updates={store.updates} /></div>}
+              {openId === t.id && <div className="mt-4 border-t border-slate-900/5 pt-4"><Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={t.assignee} />}</Timeline></div>}
             </Card>
           ))}
         </div>
@@ -298,7 +301,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
         </Card>
           <Card className="p-5">
             <h2 className="mb-1 text-sm font-semibold text-blue-950">Lampiran</h2>
-            <p className="mb-3 text-xs text-slate-700">Bukti kerja: link Drive atau file. File dicek dulu di layar sebelum diunggah, dan atasan bisa membukanya tanpa mengunduh. Semua file tetap tersimpan (tidak tertimpa saat update berikutnya), terbaru di atas.</p>
+            <p className="mb-3 text-xs text-slate-700">Arahan dari pimpinan dan bukti kerjamu (link Drive atau file). File dicek dulu di layar sebelum diunggah, dan atasan bisa membukanya tanpa mengunduh. Semua file tetap tersimpan (tidak tertimpa saat update berikutnya), terbaru di atas.</p>
             <TaskLinks store={store} task={t.id} me={t.assignee} />
           </Card>
         </div>
@@ -311,7 +314,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
           )}
           <Card className="p-5">
             <h2 className="mb-3 text-sm font-semibold text-blue-950">Riwayat tugas ini</h2>
-            <Timeline taskId={t.id} updates={store.updates} />
+            <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={t.assignee} />}</Timeline>
           </Card>
         </div>
       </div>

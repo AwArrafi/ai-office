@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { DAY, type DaysOff, type DeskState, dayOff, NO_DUE, type Person, STATE_LABEL, type Task, type TaskStatus, type TaskUpdate, QUIET_LIMIT, quietDays, today } from "@/lib/mock";
 import { type Look, lookOf } from "@/lib/look";
 
@@ -41,6 +41,20 @@ export function Progress({ value }: { value: number }) {
       </div>
       <span className="w-9 text-right text-xs tabular-nums text-slate-700">{value}%</span>
     </div>
+  );
+}
+
+// Long notes are cut to 3 lines with a toggle; short ones are shown as they are.
+export function LongText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (text.length <= 200) return <span className="wrap-anywhere">{text}</span>;
+  return (
+    <>
+      <span className={`wrap-anywhere ${open ? "block" : "line-clamp-3"}`}>{text}</span>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 text-xs font-semibold text-blue-700 hover:underline">
+        {open ? "Tampilkan lebih sedikit" : "Tampilkan selengkapnya"}
+      </button>
+    </>
   );
 }
 
@@ -196,8 +210,8 @@ export function UpdateBadge({ task, updates, off }: { task: Task; updates: TaskU
   );
 }
 
-// Day-by-day history of a task, newest first.
-export function Timeline({ taskId, updates }: { taskId: number; updates: TaskUpdate[] }) {
+// Day-by-day history of a task, newest first. children renders below each update (its comments).
+export function Timeline({ taskId, updates, children }: { taskId: number; updates: TaskUpdate[]; children?: (u: TaskUpdate) => ReactNode }) {
   const mine = updates.filter((u) => u.task === taskId).sort((a, b) => b.date.localeCompare(a.date));
   if (mine.length === 0) return <p className="text-sm text-slate-700">Belum ada laporan untuk tugas ini.</p>;
   return (
@@ -211,7 +225,8 @@ export function Timeline({ taskId, updates }: { taskId: number; updates: TaskUpd
             <span className="tabular-nums">{u.progress}%</span>
             {u.aiAssisted && <AiBadge label="Kalimat dibantu AI" />}
           </div>
-          <p className="mt-0.5 text-sm text-slate-700">{u.note}</p>
+          <div className="mt-0.5 text-sm text-slate-700"><LongText text={u.note} /></div>
+          {children?.(u)}
         </li>
       ))}
     </ol>
@@ -240,7 +255,7 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
 export function ReportBody({ lines }: { lines: string[] }) {
   return (
     <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-700">
-      {lines.map((l, i) => <li key={i}>{l}</li>)}
+      {lines.map((l, i) => <li key={i}><LongText text={l} /></li>)}
     </ul>
   );
 }

@@ -3,13 +3,15 @@
 // Menus for leaders. Kadep and Kadiv share them; visiblePeople() narrows what each one sees.
 import { Fragment, useState } from "react";
 import type { View } from "@/app/page";
-import { ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
+import { ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
 import { kpi } from "@/lib/kpi";
 import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
 import { AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody } from "./ui";
 import { TaskLinks } from "./TaskLinks";
 import { CheckpointChip, Checkpoints, TargetSelect, TargetsPanel } from "./Targets";
+import { Comments } from "./Comments";
+import { WorkRecap } from "./WorkRecap";
 import { AbsenceCard, AbsenceRequests, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
@@ -290,7 +292,7 @@ export function TeamTasks({ store, viewer }: Props) {
                             </section>
                             <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
                               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat update</h3>
-                              <Timeline taskId={t.id} updates={store.updates} />
+                              <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={viewer.id} />}</Timeline>
                             </section>
                           </div>
                           <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
@@ -480,17 +482,51 @@ function MemberPage({ store, person, viewer, date, onBack }: { store: Store; per
           {report ? <ReportBody lines={reportLines(report, store.updates, store.tasks)} /> : <p className="text-sm text-slate-700">{`Tidak ada update pada tanggal ini${dayOff(person.id, date, store.off) ? ` (${dayOff(person.id, date, store.off)})` : ""}.`}</p>}
         </Card>
       )}
-      {tab === "week" && <PeriodView store={store} person={person} days={7} />}
-      {tab === "month" && <PeriodView store={store} person={person} days={30} />}
-      {tab === "tasks" && <MemberTasks store={store} person={person} />}
+      {tab === "week" && <PeriodView store={store} person={person} viewer={viewer} days={7} />}
+      {tab === "month" && <PeriodView store={store} person={person} viewer={viewer} days={30} />}
+      {tab === "tasks" && <MemberTasks store={store} person={person} viewer={viewer} />}
       {tab === "kpi" && <KpiView store={store} person={person} />}
       {tab === "off" && <AbsenceCard store={store} viewer={viewer} people={[person]} />}
     </>
   );
 }
 
-// What the member worked on in the last N days, one row per task touched.
-function PeriodView({ store, person, days }: { store: Store; person: Person; days: number }) {
+const Chevron = () => <span aria-hidden className="inline-block text-xs text-slate-400 transition group-open:rotate-90">▶</span>;
+
+// Opened task in the member report: history and checkpoints beside the attachments.
+function TaskDetail({ store, task: t, viewer }: { store: Store; task: Task; viewer: Person }) {
+  const panel = "rounded-xl border border-slate-200/70 bg-slate-50/80 p-4";
+  const heading = "mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700";
+  return (
+    <div className="mb-3 mt-2 space-y-4">
+      <p className="text-sm text-slate-700">
+        <span className="text-xs text-slate-600">Mulai {fmtDate(t.created)} · {t.due === NO_DUE ? "tanpa tenggat" : `tenggat ${fmtDate(t.due)}`}</span>
+        {t.description && <span className="mt-1 block">{t.description}</span>}
+      </p>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <div className="space-y-4">
+          <section className={panel}>
+            <h3 className={heading}>Riwayat update</h3>
+            <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={viewer.id} />}</Timeline>
+          </section>
+          {store.checkpoints.some((c) => c.task_id === t.id) && (
+            <section className={panel}>
+              <h3 className={heading}>Checkpoint</h3>
+              <Checkpoints store={store} task={t.id} canPlan={false} canTick />
+            </section>
+          )}
+        </div>
+        <section className={panel}>
+          <h3 className={heading}>Lampiran</h3>
+          <TaskLinks store={store} task={t.id} me="" leader />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// What the member worked on in the last N days, one row per task touched; each opens its detail.
+function PeriodView({ store, person, viewer, days }: { store: Store; person: Person; viewer: Person; days: number }) {
   const from = addDays(today, -(days - 1));
   const k = kpi(person.id, store.tasks, store.updates, from, today, store.checkpoints);
   const rows = store.tasks
@@ -512,15 +548,21 @@ function PeriodView({ store, person, days }: { store: Store; person: Person; day
         ) : (
           <ul className="divide-y divide-slate-900/5">
             {rows.map(({ t, ups }) => (
-              <li key={t.id} className="py-3">
+              <li key={t.id}>
+                <details className="group">
+                <summary className="-mx-2 cursor-pointer list-none rounded-xl px-2 py-3 transition hover:bg-sky-50/80 [&::-webkit-details-marker]:hidden">
                 <div className="flex flex-wrap items-center gap-2">
+                  <Chevron />
                   <span className="font-medium text-blue-950">{t.title}</span>
                   {t.side && <Chip tone="gray">Sampingan</Chip>}
                   <StatusPill status={ups[0].status} />
                   <span className="text-xs text-slate-700">{ups.length} laporan</span>
                 </div>
                 <div className="mt-1 max-w-sm"><Progress value={ups[0].progress} /></div>
-                <p className="mt-1 text-sm text-slate-700"><span className="text-xs text-slate-600">{fmtDate(ups[0].date)}:</span> {ups[0].note}</p>
+                <p className="mt-1 line-clamp-2 text-sm text-slate-700 wrap-anywhere"><span className="text-xs text-slate-600">{fmtDate(ups[0].date)}:</span> {ups[0].note}</p>
+                </summary>
+                <TaskDetail store={store} task={t} viewer={viewer} />
+                </details>
               </li>
             ))}
           </ul>
@@ -531,27 +573,22 @@ function PeriodView({ store, person, days }: { store: Store; person: Person; day
 }
 
 // Every task of the member, unfinished first; each opens its history and links.
-function MemberTasks({ store, person }: { store: Store; person: Person }) {
+function MemberTasks({ store, person, viewer }: { store: Store; person: Person; viewer: Person }) {
   const mine = store.tasks.filter((t) => t.assignee === person.id).sort((a, b) => Number(a.status === "Selesai") - Number(b.status === "Selesai") || a.due.localeCompare(b.due));
   if (mine.length === 0) return <Empty>Belum ada tugas.</Empty>;
   return (
     <div className="space-y-3">
       {mine.map((t) => (
         <Card key={t.id} className="p-4">
-          <details>
-            <summary className="flex cursor-pointer flex-wrap items-center gap-3">
+          <details className="group">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 [&::-webkit-details-marker]:hidden">
+              <Chevron />
               <span className="min-w-0 flex-1 font-medium text-blue-950">{t.title} {t.side && <Chip tone="gray">Sampingan</Chip>}</span>
               <StatusPill status={t.status} />
               <Due due={t.due} done={t.status === "Selesai"} />
               <span className="w-32"><Progress value={t.progress} /></span>
             </summary>
-            <div className="mt-4 grid gap-5 border-t border-slate-900/5 pt-4 md:grid-cols-[1fr_260px]">
-              <Timeline taskId={t.id} updates={store.updates} />
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-700">Lampiran</h3>
-                <TaskLinks store={store} task={t.id} me="" leader />
-              </div>
-            </div>
+            <TaskDetail store={store} task={t} viewer={viewer} />
           </details>
         </Card>
       ))}
@@ -862,58 +899,80 @@ function Departments({ store }: { store: Store }) {
   );
 }
 
-const ACTION: Record<string, (e: LogEntry, who: string, title: string) => string> = {
-  tugas_dibuat: (e, who) => (e.actor === e.subject ? `menambah tugas sampingan “${e.detail.judul}”` : `memberi tugas “${e.detail.judul}” ke ${who}`),
-  tugas_dihapus: (e, who) => `menghapus tugas “${e.detail.judul}” milik ${who}`,
-  lampiran_ditambah: (e, _w, title) => `melampirkan ${e.detail.jenis === "file" ? "file" : "link"} “${e.detail.judul}” di “${title}”`,
-  lampiran_dihapus: (e, _w, title) => `menghapus lampiran “${e.detail.judul}” dari “${title}”`,
-  target_dibuat: (e) => `membuat target “${e.detail.judul}”`,
-  target_dihapus: (e) => `menghapus target “${e.detail.judul}”`,
-  checkpoint_ditambah: (e, _w, title) => `menambah checkpoint “${e.detail.judul}” di “${title}”`,
-  checkpoint_dihapus: (e, _w, title) => `menghapus checkpoint “${e.detail.judul}” dari “${title}”`,
-  checkpoint_selesai: (e, _w, title) => `mencentang checkpoint “${e.detail.judul}” di “${title}”`,
-  checkpoint_dibatalkan: (e, _w, title) => `membatalkan centang “${e.detail.judul}” di “${title}”`,
-  tenggat_diubah: (e, _w, title) => `mengubah tenggat “${title}” dari ${e.detail.dari ? fmtDate(String(e.detail.dari)) : "tanpa tenggat"} ke ${fmtDate(String(e.detail.ke))}`,
-  status_diubah: (e, _w, title) => `status “${title}”: ${e.detail.dari} → ${e.detail.ke}`,
-  tugas_dialihkan: (_e, who, title) => `mengalihkan “${title}” ke ${who}`,
-  laporan_dikirim: () => "mengirim update progres",
+type Tone = "green" | "red" | "amber" | "blue" | "gray";
+type LogRow = [tone: Tone, action: string, object: string, note?: string];
+const absence = (e: LogEntry) => ABSENCE_LABEL[e.detail.jenis as AbsenceKind] ?? String(e.detail.jenis);
+const range = (e: LogEntry) => `${fmtDate(String(e.detail.mulai))}${e.detail.selesai && e.detail.selesai !== e.detail.mulai ? ` – ${fmtDate(String(e.detail.selesai))}` : ""}`;
+
+// One activity as table cells: what happened, to what, and the details.
+const ACTION: Record<string, (e: LogEntry, who: string, title: string) => LogRow> = {
+  tugas_dibuat: (e, who) => ["green", "Tugas baru", String(e.detail.judul), e.actor === e.subject ? "Tugas sampingan" : `Untuk ${who}`],
+  tugas_dihapus: (e, who) => ["red", "Hapus tugas", String(e.detail.judul), `Milik ${who}`],
+  tugas_dialihkan: (_e, who, title) => ["blue", "Alihkan tugas", title, `Ke ${who}`],
+  status_diubah: (e, _w, title) => ["blue", "Ubah status", title, `${e.detail.dari} → ${e.detail.ke}`],
+  tenggat_diubah: (e, _w, title) => ["amber", "Ubah tenggat", title, `${e.detail.dari ? fmtDate(String(e.detail.dari)) : "Tanpa tenggat"} → ${e.detail.ke ? fmtDate(String(e.detail.ke)) : "tanpa tenggat"}`],
+  lampiran_ditambah: (e, _w, title) => ["green", e.detail.jenis === "file" ? "Lampirkan file" : "Lampirkan link", title, String(e.detail.judul)],
+  lampiran_dihapus: (e, _w, title) => ["red", "Hapus lampiran", title, String(e.detail.judul)],
+  checkpoint_ditambah: (e, _w, title) => ["green", "Checkpoint baru", title, String(e.detail.judul)],
+  checkpoint_dihapus: (e, _w, title) => ["red", "Hapus checkpoint", title, String(e.detail.judul)],
+  checkpoint_selesai: (e, _w, title) => ["green", "Centang checkpoint", title, String(e.detail.judul)],
+  checkpoint_dibatalkan: (e, _w, title) => ["amber", "Batal centang", title, String(e.detail.judul)],
+  komentar_ditambah: (e, _w, title) => ["blue", "Komentar", title, String(e.detail.judul)],
+  komentar_dihapus: (e, _w, title) => ["red", "Hapus komentar", title, String(e.detail.judul)],
+  target_dibuat: (e) => ["green", "Target baru", String(e.detail.judul)],
+  target_dihapus: (e) => ["red", "Hapus target", String(e.detail.judul)],
+  laporan_dikirim: () => ["blue", "Kirim update", "Update progres"],
   ai_diminta: (e, who) =>
-    e.detail.jenis === "perbaiki_catatan" ? "meminta AI memperbaiki kalimat catatannya" : `meminta AI ${e.detail.jenis === "rekap_anggota" ? "merekap" : "merapikan laporan"} ${who}`,
-  anggota_ditambah: (e) => `menambahkan anggota ${e.detail.nama} (${ROLE_LABEL[e.detail.peran as Role] ?? e.detail.peran})`,
-  anggota_dinonaktifkan: (_e, who) => `menonaktifkan ${who}`,
-  anggota_diaktifkan: (_e, who) => `mengaktifkan kembali ${who}`,
-  password_direset: (_e, who) => `mereset password ${who}`,
-  libur_ditambah: (e) => `menambah hari libur ${fmtDate(String(e.detail.tanggal))} (${e.detail.nama})`,
-  libur_dihapus: (e) => `menghapus hari libur ${fmtDate(String(e.detail.tanggal))} (${e.detail.nama})`,
-  izin_dicatat: (e, who) => `mencatat ${ABSENCE_LABEL[e.detail.jenis as AbsenceKind] ?? e.detail.jenis} ${who}: ${fmtDate(String(e.detail.mulai))}${e.detail.selesai !== e.detail.mulai ? ` – ${fmtDate(String(e.detail.selesai))}` : ""}`,
-  izin_diajukan: (e) => `mengajukan ${ABSENCE_LABEL[e.detail.jenis as AbsenceKind] ?? e.detail.jenis} ${fmtDate(String(e.detail.mulai))}${e.detail.selesai !== e.detail.mulai ? ` – ${fmtDate(String(e.detail.selesai))}` : ""}`,
-  izin_disetujui: (e, who) => `menyetujui ${ABSENCE_LABEL[e.detail.jenis as AbsenceKind] ?? e.detail.jenis} ${who} (${fmtDate(String(e.detail.mulai))})`,
-  izin_ditolak: (e, who) => `menolak ${ABSENCE_LABEL[e.detail.jenis as AbsenceKind] ?? e.detail.jenis} ${who} (${fmtDate(String(e.detail.mulai))})`,
-  izin_dihapus: (e, who) => `menghapus catatan ${ABSENCE_LABEL[e.detail.jenis as AbsenceKind] ?? e.detail.jenis} ${who} (${fmtDate(String(e.detail.mulai))})`,
+    e.detail.jenis === "perbaiki_catatan" ? ["gray", "Minta AI", "Catatan sendiri", "Perbaiki kalimat"] : ["gray", "Minta AI", who, e.detail.jenis === "rekap_anggota" ? "Rekap anggota" : "Rapikan laporan"],
+  anggota_ditambah: (e) => ["green", "Anggota baru", String(e.detail.nama), ROLE_LABEL[e.detail.peran as Role] ?? String(e.detail.peran)],
+  anggota_dinonaktifkan: (_e, who) => ["red", "Nonaktifkan anggota", who],
+  anggota_diaktifkan: (_e, who) => ["green", "Aktifkan anggota", who],
+  password_direset: (_e, who) => ["amber", "Reset password", who],
+  libur_ditambah: (e) => ["green", "Hari libur baru", String(e.detail.nama), fmtDate(String(e.detail.tanggal))],
+  libur_dihapus: (e) => ["red", "Hapus hari libur", String(e.detail.nama), fmtDate(String(e.detail.tanggal))],
+  izin_dicatat: (e, who) => ["blue", "Catat izin", who, `${absence(e)}, ${range(e)}`],
+  izin_diajukan: (e, who) => ["amber", "Ajukan izin", who, `${absence(e)}, ${range(e)}`],
+  izin_disetujui: (e, who) => ["green", "Setujui izin", who, `${absence(e)}, ${range(e)}`],
+  izin_ditolak: (e, who) => ["red", "Tolak izin", who, `${absence(e)}, ${range(e)}`],
+  izin_dihapus: (e, who) => ["red", "Hapus izin", who, `${absence(e)}, ${range(e)}`],
 };
 
-export function ActivityLog({ store }: Props) {
-  const name = (id: string | null) => (id ? (store.people.find((p) => p.id === id)?.name ?? "anggota nonaktif") : "Admin");
-  const taskTitle = (id: number | null) => store.tasks.find((t) => t.id === id)?.title ?? "tugas";
+export function ActivityLog({ store, viewer }: Props) {
+  const [view, setView] = useState<"work" | "log">("work");
+  const name = (id: string | null) => (id ? (store.people.find((p) => p.id === id)?.name ?? "Anggota nonaktif") : "Admin");
+  const taskTitle = (id: number | null) => store.tasks.find((t) => t.id === id)?.title ?? "Tugas sudah dihapus";
   return (
     <>
-      <PageHeader title="Aktivitas" desc="Dicatat otomatis oleh database setiap ada perubahan penting. 300 kejadian terakhir." />
-      {store.logs.length === 0 ? (
+      <PageHeader title="Aktivitas" desc={view === "work" ? "Rekap pekerjaan tim: siapa mengerjakan apa, kapan, dan sampai mana." : "Dicatat otomatis oleh database setiap ada perubahan penting. 300 kejadian terakhir."}>
+        <Tabs value={view} onChange={setView} items={[["work", "Rekap pekerjaan"], ["log", "Log sistem"]]} />
+      </PageHeader>
+      {view === "work" ? <WorkRecap store={store} viewer={viewer} /> : store.logs.length === 0 ? (
         <Empty>Belum ada aktivitas.</Empty>
       ) : (
-        <Card className="p-2">
-          <ol className="divide-y divide-slate-900/5">
-            {store.logs.map((e) => (
-              <li key={e.id} className="flex gap-3 px-3 py-2.5 text-sm">
-                <time className="w-28 shrink-0 text-xs tabular-nums text-slate-700" dateTime={e.created_at}>
-                  {new Date(e.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-                </time>
-                <span className="text-slate-800">
-                  <b className="font-semibold text-blue-950">{name(e.actor)}</b> {(ACTION[e.action] ?? ((x) => x.action))(e, name(e.subject), taskTitle(e.object_id))}
-                </span>
-              </li>
-            ))}
-          </ol>
+        <Card className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs text-slate-700">
+              <tr>
+                {["Waktu", "Nama", "Aksi", "Tugas / objek", "Keterangan"].map((h) => <th key={h} scope="col" className="px-4 py-2.5 font-semibold">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/60">
+              {store.logs.map((e) => {
+                const [tone, action, object, note] = ACTION[e.action]?.(e, name(e.subject), taskTitle(e.object_id)) ?? ["gray", e.action, "–"];
+                return (
+                  <tr key={e.id} className="align-top transition hover:bg-sky-50/60">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-slate-700">
+                      <time dateTime={e.created_at}>{new Date(e.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-blue-950">{name(e.actor)}</td>
+                    <td className="whitespace-nowrap px-4 py-3"><Chip tone={tone}>{action}</Chip></td>
+                    <td className="px-4 py-3 text-slate-900">{object}</td>
+                    <td className="px-4 py-3 text-slate-700">{note ?? "–"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </Card>
       )}
     </>

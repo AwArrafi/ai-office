@@ -185,7 +185,37 @@ select t.ok(t.n('select * from daily_reports') = 1, 'kadep reads their staff''s 
 select t.ok(t.n('select * from task_updates') = 3, 'kadep reads their staff''s progress (incl. a side task)');
 select t.ok(t.n('select * from task_links') = 2, 'kadep sees their staff''s links and files');
 select t.ok(t.affected($$insert into task_links (task_id, title, url) values (1, 'Catatan kadep', 'http://intranet/doc')$$) = 1, 'kadep attaches a link to their staff''s task');
+reset role; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+set role authenticated;
+select t.ok(t.n($$select * from task_links where title = 'Catatan kadep'$$) = 1, 'staff reads what their kadep attached to their task');
+select t.ok(t.affected($$delete from task_links where title = 'Catatan kadep'$$) = 0, 'staff cannot remove their kadep''s attachment');
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
 select t.ok(t.affected($$delete from task_links where title = 'Laporan AP'$$) = 1, 'kadep removes a staff link');
+-- comments on a progress update
+select id as upd from task_updates where task_id = 1 order by id limit 1 \gset
+select t.ok(t.affected(format('insert into update_comments (update_id, body) values (%s, ''Tolong lengkapi datanya'')', :upd)) = 1, 'kadep comments on their staff''s update');
+select t.refused(format('insert into update_comments (update_id, body) values (%s, ''  '')', :upd), 'an empty comment');
+select t.refused($$update update_comments set body = 'diubah'$$, 'editing a comment');
+reset role; set request.jwt.claim.sub = :'staffA1'; set role authenticated;
+select t.ok(t.n('select * from update_comments') = 1, 'staff reads the comment on their update');
+select t.ok(t.affected(format('insert into update_comments (update_id, body) values (%s, ''Siap Bu'')', :upd)) = 1, 'staff replies on their own update');
+select t.refused(format('insert into update_comments (update_id, body, author) values (%s, ''Palsu'', %L)', :upd, :'kadepA'), 'staff comments in their kadep''s name');
+select t.ok(t.affected($$delete from update_comments where body = 'Tolong lengkapi datanya'$$) = 0, 'staff cannot remove their kadep''s comment');
+reset role; set request.jwt.claim.sub = :'staffA2'; set role authenticated;
+select t.ok(t.n('select * from update_comments') = 0, 'staff cannot read comments on a colleague''s update');
+select t.refused(format('insert into update_comments (update_id, body) values (%s, ''X'')', :upd), 'staff comments on a colleague''s update');
+reset role; set request.jwt.claim.sub = :'kadepB'; set role authenticated;
+select t.ok(t.n('select * from update_comments') = 0, 'kadep B cannot read department A comments');
+select t.refused(format('insert into update_comments (update_id, body) values (%s, ''X'')', :upd), 'kadep B comments in department A');
+reset role; set request.jwt.claim.sub = :'kadiv'; set role authenticated;
+select t.ok(t.affected(format('insert into update_comments (update_id, body) values (%s, ''Bagus'')', :upd)) = 1, 'kadiv comments anywhere');
+select t.ok(t.n('select * from update_comments') = 3, 'kadiv reads the whole thread');
+reset role; set request.jwt.claim.sub = :'kadepA'; set role authenticated;
+select t.ok(t.affected($$delete from update_comments where body = 'Tolong lengkapi datanya'$$) = 1, 'kadep removes their own comment');
+select t.ok(t.affected('delete from update_comments') = 0, 'kadep cannot remove other people''s comments');
+select t.ok(t.n($$select * from activity_logs where action = 'komentar_ditambah'$$) = 3
+  and t.n($$select * from activity_logs where action = 'komentar_dihapus'$$) = 1, 'comments are logged');
 select t.ok(t.n($$select * from activity_logs where action = 'lampiran_dihapus'$$) = 1, 'removing a link is logged');
 select t.ok(t.n($$select * from storage.objects$$) = 1, 'kadep can download their staff''s file');
 select t.ok(t.affected($$delete from storage.objects where name = '1/r1/laporan.pdf'$$) = 1, 'kadep removes a staff file');

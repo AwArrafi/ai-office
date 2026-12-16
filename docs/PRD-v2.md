@@ -1,7 +1,7 @@
 # AI OFFICE
 ## Product Requirements Document (PRD) — v2.0
 
-**Versi:** 2.2 (v2.0 disetujui user 3 Desember 2026; v2.1 3 Desember 2026: AI pindah ke cloud lewat OpenRouter, tugas multi-hari dengan laporan harian per tugas; v2.2 7 Desember 2026: hierarki dikoreksi user, Divisi (Kadiv) di atas Departemen (Kadep))
+**Versi:** 2.6 (v2.6 14 Desember 2026: target & checkpoint jadi, lihat §12.3; v2.5 14 Desember 2026: lampiran file, lihat §12.13; v2.4 12 Desember 2026: update progres tidak wajib harian, fokus tenggat, lihat §12.12; v2.3 11 Desember 2026: fokus KPI, lihat §12; v2.0 disetujui user 3 Desember 2026; v2.1 3 Desember 2026: AI pindah ke cloud lewat OpenRouter, tugas multi-hari dengan laporan harian per tugas; v2.2 7 Desember 2026: hierarki dikoreksi user, Divisi (Kadiv) di atas Departemen (Kadep))
 **Tanggal:** 3 Desember 2026
 **Jenis produk:** Aplikasi pencatatan & rekap kerja tim dengan asisten AI
 **Menggantikan:** PRD v1.0 (`docs/PRD.md`, kantor multi-agent pribadi) — v1.0 disimpan sebagai arsip
@@ -48,23 +48,23 @@ Aturan akses **wajib ditegakkan di database/server**, bukan hanya disembunyikan 
 1. **Login & peran.** Akun dibuat oleh Kadiv/Kadep (tidak ada pendaftaran bebas).
 2. **Departemen & anggota.** Kadiv membuat departemen; Kadiv/Kadep menambah anggota.
 3. **Tugas.** Buat, assign, tenggat, status (Belum mulai, Dikerjakan, Selesai, Terkendala). Tugas boleh berjalan beberapa hari; **tenggat diatur Kadep/Kadiv**, staff tidak bisa mengubahnya. [DECIDED]
-4. **Laporan harian staff.** Setiap hari kerja, satu catatan progres per tugas aktif (apa yang dikerjakan, progres %, status) + catatan umum opsional. Progres tugas hanya berubah lewat laporan ini. Hari kerja tanpa laporan ditandai "bolong". AI merapikan → staff bisa edit. Dibaca Kadep & Kadiv. [DECIDED]
+4. **Laporan harian staff.** Setiap hari kerja, satu catatan progres per tugas aktif (apa yang dikerjakan, progres %, status) + catatan umum opsional. Progres tugas hanya berubah lewat laporan ini. Hari kerja tanpa laporan ditandai "bolong". AI merapikan → staff bisa edit. Dibaca Kadep & Kadiv. [DECIDED] *(v2.4: tidak wajib tiap hari lagi, lihat §12.12.)*
 5. **Rekap AI per anggota.** Ringkasan tugas & laporan satu orang untuk periode tertentu (default: 1 minggu).
 6. **Pengingat sederhana (tanpa AI).** Daftar tugas yang mendekati atau lewat tenggat, tampil di aplikasi.
 7. **Kantor virtual 3D.** Meja per staff dibuat otomatis; klik meja → lihat tugas & laporan orang itu. Indikator sederhana (mis. ada tugas terlambat).
 8. **Tampilan biasa (2D/daftar)** untuk semua fungsi di atas, sebagai fallback dan untuk kerja cepat.
-9. **Log aktivitas.** Siapa melakukan apa dan kapan (tugas dibuat, status diubah, laporan dikirim, rekap diminta).
+9. **Log aktivitas.** Siapa melakukan apa dan kapan (tugas dibuat, status diubah, laporan dikirim, rekap diminta). *(16 Des 2026, permintaan user: menu Aktivitas dibuka dengan **Rekap pekerjaan** — filter tanggal, anggota, status, jenis, kata kunci + grafik; log ini jadi tab "Log sistem".)*
 
 ## 4.2 Di luar MVP (nanti)
-Notifikasi email/WhatsApp, chat antar pengguna, upload file/lampiran [OPEN], rekap departemen/divisi otomatis terjadwal, aplikasi mobile, multi-divisi, integrasi kalender, avatar yang bisa dikustom.
+Notifikasi email/WhatsApp, chat antar pengguna, ~~upload file/lampiran~~ (masuk di v2.5, §12.13), rekap departemen/divisi otomatis terjadwal, aplikasi mobile, multi-divisi, integrasi kalender, avatar yang bisa dikustom.
 
 # 5. AI
 
 ## 5.1 Fitur AI MVP
 | Fitur | Untuk | Input | Output |
 |---|---|---|---|
-| Rapikan laporan harian | Staff | Catatan poin-poin staff hari itu + tugas yang disentuh hari itu | Draft laporan rapi (maks ±200 kata) |
-| Rekap anggota | Kadiv, Kadep, staff (dirinya) | Tugas & laporan satu orang dalam periode | Ringkasan: selesai, sedang dikerjakan, kendala, saran tindak lanjut |
+| ~~Rapikan laporan harian~~ | — | Dihapus di v2.3 (§12.2) | — |
+| Rekap anggota | Kadiv, Kadep | Catatan progres satu orang dalam 7 / 30 / 90 hari | Bagian tetap: Selesai, Berjalan, Kendala (dari AI) + Izin/libur (dari data) |
 
 ## 5.2 Aturan AI [DECIDED]
 - Dipanggil dari **server aplikasi (Vercel)** ke **OpenRouter**, memakai model gratis (`:free`). Aktif 24 jam.
@@ -143,12 +143,120 @@ Meja di kantor 3D **dibuat dari `profiles`** (satu meja per staff aktif), dikelo
 # 10. PERTANYAAN TERBUKA
 1. Model AI final (model gratis OpenRouter, dari tes di Phase 3).
 2. Persetujuan kantor bahwa data laporan disimpan di Supabase (cloud).
-3. Perlu upload lampiran/foto dokumentasi di MVP? (Supabase gratis punya penyimpanan file terbatas.)
+3. ~~Perlu upload lampiran/foto dokumentasi di MVP?~~ Diputuskan 14 Des 2026: ya, lihat §12.13.
 4. Akun pertama (Kadiv) dibuat bagaimana — oleh admin saat setup?
-5. Lupa password: reset lewat email (Supabase) atau direset oleh Kadiv?
-6. Hari libur nasional: dihitung sebagai hari tanpa kewajiban laporan? (sekarang hanya Sabtu–Minggu)
+5. Lupa password: reset lewat email (Supabase) atau direset oleh Kadiv? *(14 Des 2026: anggota bisa **ganti password sendiri** dari menu akun, wajib isi password lama; password awal tetap dari pimpinan. Lupa password masih lewat pimpinan.)*
+6. ~~Hari libur nasional~~ — diputuskan 12 Des 2026, lihat §12.11.
 7. Aset 3D final & lisensinya.
 8. Frekuensi backup.
 
 # 11. KRITERIA MVP BERHASIL
 Kadiv membuat departemen & anggota → Kadep memberi tugas → staff mengirim laporan progres harian per tugas yang dirapikan AI → Kadep/Kadiv membaca laporan dan meminta rekap AI per anggota → Kadep tidak bisa melihat departemen lain → kantor 3D menampilkan meja setiap staff → semuanya Rp0 dan bisa diakses dari rumah.
+
+---
+
+# 12. v2.3 — FOKUS KPI [DECIDED 11 Des 2026]
+
+Ide user setelah mencoba Phase 3, disetujui user 11 Des 2026. Jika bertentangan dengan bagian di atas (mis. §5.1 "Rapikan laporan harian"), bagian ini yang berlaku. Pertanyaan di §12.9 tetap [OPEN].
+
+## 12.1 Tujuan
+Kalau aplikasi ini dipakai kantor, nilai utamanya adalah **membantu KPI**: riwayat pengerjaan tiap anggota tersimpan rapi, sehingga saat penilaian pimpinan punya bukti (tugas apa, kapan selesai, tepat waktu atau tidak, seberapa rutin melapor).
+
+**Angka KPI dihitung dari data, bukan dari AI.** AI hanya merangkum. Angka adalah bahan diskusi untuk pimpinan, bukan nilai akhir. Bobot dan indikator resmi kantor [OPEN].
+
+## 12.2 AI dipangkas (hemat kuota, lebih bermanfaat)
+- **Dihapus:** AI di sisi staff (✦ Perbaiki kalimat). Tambahannya kecil dibanding kuota yang dipakai. Staff cukup menulis apa adanya.
+- **Dihapus dari tampilan:** draft lama "Dirapikan AI" (format Markdown berantakan) dan tombol "Minta rekap AI (segera)" di kantor 3D.
+- **Tetap, untuk pimpinan saja:** rekap per anggota per periode (minggu / bulan / triwulan). Format diperbaiki: model diminta mengisi struktur tetap (Selesai, Berjalan, Kendala, Catatan), lalu aplikasi yang menampilkannya sebagai daftar rapi, bukan teks mentah.
+- **Pengingat tetap tanpa AI.** Pengingat (tenggat dekat, lewat tenggat, belum lapor, checkpoint terlewat) dihitung dari data: lebih pasti, tidak pernah salah tangkap, dan tidak makan kuota.
+
+## 12.3 Target & checkpoint
+Tiga tingkat, tidak lebih:
+
+```
+Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
+  └─ Tugas (seperti sekarang: penerima, tenggat, laporan harian)
+       └─ Checkpoint (langkah kecil dengan tanggal target, dicentang staff saat lapor)
+```
+
+- Contoh: Target "Digitalisasi arsip 2027" → Tugas "Scan arsip 2020" → Checkpoint "Gedung A selesai (15 Jan)", "Gedung B selesai (31 Jan)".
+- Tugas yang punya checkpoint: progres % dihitung otomatis dari checkpoint yang selesai. Tugas tanpa checkpoint: progres diisi staff seperti sekarang.
+- Checkpoint dibuat pimpinan saat memberi tugas (atau sesudahnya di detail tugas); staff hanya boleh menambah di tugas sampingannya sendiri. [DECIDED 14 Des 2026]
+- Target dibuat Kadiv (seluruh divisi atau departemen mana pun) dan Kadep (departemennya sendiri). Checkpoint selalu opsional. [DECIDED 14 Des 2026]
+- Centang checkpoint: pemegang tugas atau atasannya (fungsi `tick_checkpoint`). Semua dicentang = Selesai; batal centang membuka lagi tugasnya. Update progres staff tidak bisa menimpa progres dari checkpoint.
+- Tidak ada edit target/checkpoint: hapus lalu buat ulang. Progres target = rata-rata progres tugas yang dikaitkan; menghapus target tidak menghapus tugasnya.
+
+## 12.4 Indikator per anggota (dari data)
+| Indikator | Cara hitung |
+|---|---|
+| Tugas selesai | jumlah tugas Selesai di periode |
+| Tepat waktu | % tugas selesai ≤ tenggat |
+| Rata-rata telat | hari lewat tenggat, untuk tugas yang telat |
+| Checkpoint tepat waktu | % checkpoint dicentang ≤ tanggal targetnya |
+| Kedisiplinan lapor | hari ada laporan ÷ hari kerja |
+| Terkendala | jumlah tugas yang pernah berstatus Terkendala |
+| Tugas sampingan | jumlah tugas yang ditambah sendiri |
+
+## 12.5 Tugas Tim (pimpinan)
+- Bagian atas: **"Perlu perhatian"**, yaitu tugas lewat tenggat, tanpa laporan 2 hari kerja, Terkendala, atau checkpoint terlewat. Pimpinan langsung tahu harus menanyakan apa ke siapa.
+- Bisa dilihat **per anggota** (baris per orang, tugasnya di dalam) atau **per target** (progres target = gabungan tugasnya).
+- Klik tugas → detail: checkpoint, riwayat laporan, lampiran, tenggat.
+
+## 12.6 Laporan Tim jadi galeri kartu anggota
+- Grid **kartu ala ID card**: foto/inisial, nama, jabatan, departemen, jumlah tugas aktif, status hari ini (sudah/belum lapor), dan 2–3 angka singkat (tepat waktu %, kedisiplinan lapor %).
+- Klik kartu → **halaman anggota** dengan tab: **Hari ini**, **Mingguan**, **Bulanan**, **Per tugas**, **KPI**. Tombol Rekap AI ada di halaman ini.
+- Foto profil butuh penyimpanan file (Supabase Storage) [OPEN]; sementara pakai inisial berwarna atau wajah figur 3D.
+
+## 12.7 Tambahan data
+- `targets`: id, judul, jenis periode (tahun/bulan), mulai, akhir, department_id, dibuat_oleh.
+- `tasks.target_id` (opsional).
+- `checkpoints`: id, task_id, judul, tanggal target, selesai_pada, diselesaikan_oleh.
+- Aturan akses mengikuti tugas/departemen yang sudah ada (RLS), dan perubahan dicatat di log aktivitas.
+
+## 12.8 Urutan kerja usulan
+| Langkah | Isi |
+|---|---|
+| A | Bersih-bersih AI: hapus AI staff & tampilan draft lama, rapikan format rekap |
+| B | Laporan Tim: galeri kartu + halaman anggota (Hari ini / Mingguan / Bulanan / Per tugas) + angka KPI |
+| C | Target & checkpoint |
+| D | Tugas Tim: "Perlu perhatian", tampilan per anggota / per target |
+| — | Lanjut Phase 4 (3D) dan Phase 5 (deploy) |
+
+## 12.9 Pertanyaan terbuka v2.3
+1. Indikator KPI resmi kantor apa saja, dan bobotnya?
+2. Staff boleh melihat angka KPI dirinya sendiri?
+3. ~~Target tahunan dibuat siapa?~~ Kadiv & Kadep (14 Des 2026).
+4. ~~Checkpoint wajib?~~ Selalu opsional (14 Des 2026).
+5. ~~Foto profil~~ — diputuskan: template tampilan, lihat §12.10.
+
+## 12.10 Template tampilan anggota [DECIDED 12 Des 2026]
+- 8 template jadi (pria rapi, pria berkacamata, pria ikal, pria botak berjenggot, berjilbab navy, berjilbab dusty pink, wanita rambut panjang, wanita rambut sebahu). Tiap orang memilih sendiri lewat menu akun; tidak ada editor bebas, tidak ada upload foto.
+- Satu template dipakai di avatar 2D (kartu Laporan Tim, dll.) dan figur kantor 3D.
+- Belum memilih → default dari jenis kelamin. Ganti tampilan hanya untuk diri sendiri (fungsi `set_my_look`).
+
+## 12.11 Hari libur & ketidakhadiran [DECIDED 12 Des 2026]
+- ~~Hari wajib lapor~~ (dihapus di v2.4, §12.12). Hari kerja = Senin–Jumat, bukan hari libur kantor, dan orang itu tidak sedang izin yang disetujui. Dipakai untuk menghitung tanda "sepi update" (§12.12) dan bagian "Izin/libur" di rekap AI.
+- **Kalender libur** (libur nasional, cuti bersama, libur kantor): satu daftar untuk semua orang, diisi manual oleh **Kadiv dan Kadep** (±20 tanggal per tahun). Tidak menarik dari API luar.
+- **Ketidakhadiran** per orang: Izin / Sakit / Cuti / Dinas luar, rentang tanggal, keterangan singkat. **Alur pengajuan (direvisi 12 Des 2026):** staff mengajukan → Kadep departemennya (atau Kadiv) **Setujui / Tolak**. Kadep mengajukan ke Kadiv. Pimpinan yang mencatat langsung untuk anggotanya (pilih orang di form) → otomatis disetujui; izin Kadiv sendiri juga langsung disetujui. **Hanya yang disetujui** dihitung tidak wajib lapor. Pengajuan yang masih menunggu boleh dibatalkan pengajunya; pimpinan boleh menghapus catatan anggotanya. Tidak bisa diubah, hapus lalu ajukan ulang. Semua (ajukan, setujui, tolak, hapus) masuk log aktivitas.
+- Update di hari libur/izin tetap boleh. Tenggat yang jatuh di hari libur tidak digeser otomatis. Tidak ada izin setengah hari.
+
+## 12.12 Update progres tidak wajib harian [DECIDED 12 Des 2026]
+- Yang dipantau **tenggat**, bukan laporan harian. Staff tetap bisa update progres per tugas kapan saja (maks. satu per tugas per hari, tidak bisa mundur tanggal); kumpulannya jadi **riwayat pengerjaan** yang dilihat atasan.
+- Dihapus: "Belum lapor hari ini", "Bolong X hari", banner "belum dilaporkan", daftar "Belum lapor" di Ringkasan, KPI "rajin lapor", bagian "Tidak lapor" di rekap AI.
+- Pengingat: lewat tenggat, tenggat ≤2 hari, Terkendala.
+- Sinyal lunak untuk atasan: tugas belum selesai yang **tidak ada update ≥5 hari kerja** (akhir pekan, hari libur, izin yang disetujui tidak dihitung). Hanya tanda, bukan pelanggaran.
+- KPI: tugas selesai, % tepat waktu, rata-rata telat, pernah terkendala, tugas sampingan, dan **jumlah update** (info saja).
+- Izin/libur tetap dicatat dan di-ACC (§12.11) sebagai catatan kehadiran; tidak lagi memengaruhi KPI.
+
+## 12.13 Lampiran file [DECIDED 14 Des 2026]
+- Di kartu Lampiran tugas, selain link bisa **unggah file**: PDF, Word, Excel, PowerPoint, gambar (PNG/JPG/WebP), TXT/CSV, ZIP. Maks **10 MB per file** (kuota Supabase gratis 1 GB total); file besar tetap lewat link Drive.
+- Disimpan di Supabase Storage, bucket **privat** `lampiran`; diunduh lewat link bertanda tangan yang berlaku 60 detik.
+- **Pratinjau di aplikasi** (14 Des 2026): PDF, gambar, TXT, Word (.docx, lewat `docx-preview`) dan Excel/CSV (lewat SheetJS resmi dari cdn.sheetjs.com, maks 500 baris) ditampilkan di browser tanpa disimpan ke perangkat; file tidak dikirim ke layanan lain. .doc, .ppt/.pptx, .zip tetap diunduh. Pratinjau tidak menambah penyimpanan Supabase, hanya kuota transfer.
+- Aturan akses sama dengan link: yang bisa melihat tugas bisa mengunduh; pemegang tugas atau atasannya mengunggah; pengunggah atau atasannya menghapus. File tidak bisa ditimpa. Unggah/hapus dicatat di log.
+- Batasan: file tidak ikut terhapus otomatis saat tugasnya dihapus (sisa file di Storage dibersihkan manual bila perlu). Persetujuan kantor soal data di Supabase tetap [OPEN].
+- Lampiran dipisah otomatis menurut pengunggah (16 Des 2026): dari Kadiv/Kadep = **Arahan pimpinan**, dari pengerja tugas = **Hasil kerja**.
+
+## 12.14 Komentar per update [DECIDED 16 Des 2026]
+- Atasan dan pemegang tugas bisa berkomentar di tiap update progres. Bukan chat bebas (chat tetap di luar MVP).
+- Yang bisa melihat tugas bisa membaca; komentar tidak bisa diedit, hanya dihapus penulisnya; tercatat di log.
+- Staff melihat tanda di Tugas Saya sampai dia membalas. Tidak ada notifikasi email/WA atau tanda "dibaca".

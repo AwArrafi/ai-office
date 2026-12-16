@@ -4,7 +4,7 @@ import { makeMask } from "./mask";
 import { admin } from "./server";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-const MAX_OUTPUT = 1024; // tokens; unbounded output once made a small model loop until timeout (v1 lesson)
+const MAX_OUTPUT = 2048; // tokens; unbounded output once made a small model loop until timeout (v1 lesson)
 
 export const jakartaToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 
@@ -19,6 +19,7 @@ async function complete(system: string, user: string): Promise<{ text: string } 
       model,
       temperature: 0.2,
       max_tokens: MAX_OUTPUT,
+      reasoning: { enabled: false }, // thinking used up the whole token limit and left an empty or cut-off answer
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -29,13 +30,14 @@ async function complete(system: string, user: string): Promise<{ text: string } 
   if (!res) return { error: "AI tidak merespons. Coba lagi sebentar lagi." };
   if (res.status === 429) return { error: "Batas pemakaian AI gratis sedang tercapai. Coba lagi nanti." };
   if (!res.ok) return { error: `Layanan AI menolak permintaan (${res.status}). Coba lagi nanti.` };
-  const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null;
+  const data = (await res.json().catch(() => null)) as { choices?: { finish_reason?: string; message?: { content?: string } }[] } | null;
   const text = (data?.choices?.[0]?.message?.content ?? "")
     .replace(/<think>[\s\S]*?<\/think>/g, "")
     .replace(/\*\*|__/g, "") // the page shows plain text, so Markdown bold would appear as raw asterisks
     .replace(/^#+\s*/gm, "")
     .trim();
   if (!text) return { error: "AI tidak memberi jawaban. Coba lagi." };
+  if (data?.choices?.[0]?.finish_reason === "length") return { error: "Jawaban AI terpotong. Coba lagi, atau pilih periode yang lebih pendek." };
   return { text: text.slice(0, 6000) };
 }
 

@@ -10,6 +10,8 @@ export type Department = { id: number; name: string };
 // A link (url) or an uploaded file (file_path in the "lampiran" bucket), never both.
 export type TaskLink = { id: number; task_id: number; title: string; url: string | null; file_path: string | null; size: number | null; added_by: string; created_at: string };
 export const MAX_FILE = 10 * 1024 * 1024;
+// On one progress update; loaded oldest first.
+export type UpdateComment = { id: number; update_id: number; author: string; body: string; created_at: string };
 export type LogEntry = { id: number; actor: string | null; subject: string | null; action: string; object_id: number | null; detail: Record<string, unknown>; created_at: string };
 export type AiJob = { id: number; target: string; period_start: string; period_end: string; status: string; result: string | null; error: string | null; created_at: string };
 export type NewMember = { name: string; title: string; role: Role; gender: "l" | "p"; department_id: number | null; username: string; password: string };
@@ -20,7 +22,7 @@ export function normalize(e: DailyEntry): DailyEntry {
   return e;
 }
 
-type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; targets: Target[]; checkpoints: Checkpoint[] };
+type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; targets: Target[]; checkpoints: Checkpoint[]; comments: UpdateComment[] };
 const NO_DAYS_OFF: DaysOff = { holidays: [], absences: [] };
 type PgError = { message: string; code?: string } | null;
 
@@ -46,10 +48,11 @@ export function useStore() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints] = await Promise.all([
+    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints, comments] = await Promise.all([
       supabase.rpc("directory"),
       supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, target_id"),
-      supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted"),
+      // shortcut: the API returns at most 1000 rows, so newest first; page through them once the team passes that
+      supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted").order("date", { ascending: false }),
       supabase.from("daily_reports").select("id, staff_id, date, note"),
       supabase.from("departments").select("id, name").order("id"),
       supabase.from("activity_logs").select("id, actor, subject, action, object_id, detail, created_at").order("created_at", { ascending: false }).limit(300),
@@ -59,8 +62,9 @@ export function useStore() {
       supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }),
       supabase.from("targets").select("id, title, period, start_date, end_date, department_id, created_by").order("end_date"),
       supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by").order("due"),
+      supabase.from("update_comments").select("id, update_id, author, body, created_at").order("id"),
     ]);
-    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints].find((r) => r.error)?.error;
+    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints, comments].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
     setError("");
     setData({
@@ -75,6 +79,7 @@ export function useStore() {
       off: { holidays: holidays.data as Holiday[], absences: absences.data as Absence[] },
       targets: targets.data as Target[],
       checkpoints: checkpoints.data as Checkpoint[],
+      comments: comments.data as UpdateComment[],
     });
   }, []);
 
@@ -106,6 +111,7 @@ export function useStore() {
     off: data?.off ?? NO_DAYS_OFF,
     targets: data?.targets ?? [],
     checkpoints: data?.checkpoints ?? [],
+    comments: data?.comments ?? [],
     reload: load,
     // Task plus its optional target and first checkpoints (a task with checkpoints gets its progress from them).
     addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "target">, checkpoints: { title: string; due: string }[] = []) => {
@@ -121,6 +127,8 @@ export function useStore() {
     removeTarget: (id: number) => run(supabase.from("targets").delete().eq("id", id)),
     addCheckpoint: (task_id: number, title: string, due: string) => run(supabase.from("checkpoints").insert({ task_id, title, due })),
     removeCheckpoint: (id: number) => run(supabase.from("checkpoints").delete().eq("id", id)),
+    addComment: (update_id: number, body: string) => run(supabase.from("update_comments").insert({ update_id, body })),
+    removeComment: (id: number) => run(supabase.from("update_comments").delete().eq("id", id)),
     tickCheckpoint: (id: number, done: boolean) => run(supabase.rpc("tick_checkpoint", { checkpoint_id: id, done })),
     // Work nobody assigned: the member adds it for themself, without a deadline. Returns the new task id.
     addSideTask: async (title: string, me: string): Promise<{ error: string | null; id?: number }> => {
