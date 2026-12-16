@@ -10,6 +10,7 @@ import {
 } from "./ui";
 import { isDirection, TaskLinks } from "./TaskLinks";
 import { CheckpointChip, Checkpoints } from "./Targets";
+import { RoomBoard } from "./Rooms";
 import { awaitsReply, Comments } from "./Comments";
 import { AbsenceCard, HolidayCalendar } from "./DaysOff";
 
@@ -80,6 +81,12 @@ export function StaffHome({ store, viewer, go }: Props) {
           <button className={`${btnCls} mt-auto`} onClick={() => go("office")}>Masuk kantor →</button>
         </Card>
       </div>
+      {viewer.department_id !== null && (
+        <Card className="mt-4 p-5">
+          <h2 className="mb-2 font-semibold text-blue-950">Tugas inti departemen</h2>
+          <RoomBoard store={store} viewer={viewer} room={viewer.department_id} />
+        </Card>
+      )}
     </>
   );
 }

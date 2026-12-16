@@ -1,7 +1,7 @@
 // Shared types and rules for tasks, daily reports and desks. Data itself comes from Supabase (lib/store.ts).
 
 export type Role = "kadiv" | "kadep" | "staff";
-export type Person = { id: string; name: string; role: Role; title: string; department_id: number | null; gender: "l" | "p"; look?: string | null };
+export type Person = { id: string; name: string; role: Role; title: string; department_id: number | null; gender: "l" | "p"; look?: string | null; heads?: number[] };
 export type TaskStatus = "Belum mulai" | "Dikerjakan" | "Selesai" | "Terkendala";
 // A task can run for many days; the kadep/kadiv sets the deadline. Progress and status follow the latest daily update.
 export type Task = {
@@ -9,14 +9,14 @@ export type Task = {
   assignee: string;
   title: string;
   description: string;
-  created: string;
+  created: string; // start date; set by the leader, may be before or after the day the task was added
   due: string; // NO_DUE for a side task no leader has given a deadline yet
   status: TaskStatus;
   progress: number;
   side: boolean; // added by the member themself, not assigned
   target: number | null;
 };
-// Target → Task → Checkpoint (PRD §12.3). department null = whole division.
+// Target → Task → Checkpoint (PRD §12.3); shown as "Tugas inti" → sub tugas (§12.15). department null = whole division.
 export type Target = { id: number; title: string; period: "tahun" | "bulan"; start_date: string; end_date: string; department_id: number | null; created_by: string };
 export type Checkpoint = { id: number; task_id: number; title: string; due: string; done_at: string | null; done_by: string | null };
 // Far-future stand-in for "no deadline": never late, sorts last, no null checks at every comparison.
@@ -55,7 +55,6 @@ export function dayOff(person: string, date: string, off: DaysOff): string | nul
 }
 export const mustReport = (person: string, date: string, off: DaysOff) => !dayOff(person, date, off);
 
-export const DEPARTMENT = "Departemen IT";
 export const STATUSES: TaskStatus[] = ["Belum mulai", "Dikerjakan", "Terkendala", "Selesai"];
 export const ROLE_LABEL: Record<Role, string> = { kadiv: "Kadiv", kadep: "Kadep", staff: "Staff" };
 
@@ -107,8 +106,12 @@ export const STATE_LABEL: Record<DeskState, string> = {
 };
 
 // Whose work a viewer may open; mirrors app.can_see() in the database (which is what actually enforces it).
+// Mirrors app.leads() in the database: a kadep's own department and those they are acting head of (Person.heads).
+export const leads = (viewer: Person, department: number | null) =>
+  viewer.role === "kadep" && department !== null && (viewer.heads ?? [viewer.department_id]).includes(department);
+
 export function visiblePeople(viewer: Person, all: Person[]): Person[] {
   if (viewer.role === "kadiv") return all;
-  if (viewer.role === "kadep") return all.filter((p) => p.department_id === viewer.department_id);
+  if (viewer.role === "kadep") return all.filter((p) => leads(viewer, p.department_id));
   return all.filter((p) => p.id === viewer.id);
 }

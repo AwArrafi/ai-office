@@ -9,12 +9,12 @@ export async function POST(req: Request) {
   const password = String(b.password ?? "");
   if (password.length < PASSWORD_MIN) return fail(400, `Password minimal ${PASSWORD_MIN} karakter.`);
 
-  // Read the target as the caller: RLS hides people they may not see.
-  const { data: target } = await c.db.from("profiles").select("id, role, department_id").eq("id", id).maybeSingle();
+  // Read the target as the caller: RLS hides people they may not see, so a kadep finds only people of the departments they lead.
+  const { data: target } = await c.db.from("profiles").select("id, role").eq("id", id).maybeSingle();
   if (!target) return fail(404, "Anggota tidak ditemukan.");
   const allowed =
     target.id !== c.me.id &&
-    (c.me.role === "kadiv" ? target.role !== "kadiv" : c.me.role === "kadep" && target.role === "staff" && target.department_id === c.me.department_id);
+    (c.me.role === "kadiv" ? target.role !== "kadiv" : c.me.role === "kadep" && target.role === "staff");
   if (!allowed) return fail(403, "Kamu tidak boleh mereset password anggota ini.");
 
   const a = admin();

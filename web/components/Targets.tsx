@@ -1,22 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { type Person, today } from "@/lib/mock";
+import { leads, NO_DUE, type Person, today } from "@/lib/mock";
 import type { Store } from "@/lib/store";
+import { targetPct } from "@/lib/targets";
+import { SubTasks } from "./Rooms";
 import { btnCls, btnGhostCls, Card, Chip, Empty, fmtDate, inputCls, Progress, selectCls } from "./ui";
 
-// Mirrors the database rule: kadiv any target, kadep their department's.
+// Mirrors the database rule: kadiv any target, kadep those of the departments they lead.
 const canManage = (viewer: Person, department: number | null) =>
-  viewer.role === "kadiv" || (viewer.role === "kadep" && department !== null && department === viewer.department_id);
+  viewer.role === "kadiv" || leads(viewer, department);
 
 // Checklist of a task. canPlan: may add/remove (leader, or the member on their own side task); canTick: may tick.
 export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; task: number; canPlan: boolean; canTick: boolean }) {
   const list = store.checkpoints.filter((c) => c.task_id === task);
   const [title, setTitle] = useState("");
-  const [due, setDue] = useState(today);
+  const [picked, setDue] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const limit = store.tasks.find((t) => t.id === task)?.due ?? NO_DUE;
+  const due = picked ?? (today < limit ? today : limit);
   const add = async () => {
     if (!title.trim()) return;
+    if (!due) return setError("Isi tanggal checkpoint dulu.");
+    // max on the input only limits the picker; a typed date still gets here.
+    if (due > limit) return setError(`Tanggal checkpoint maksimal ${fmtDate(limit)}, sesuai tenggat tugas.`);
     const err = await store.addCheckpoint(task, title.trim(), due);
     setError(err ?? "");
     if (!err) setTitle("");
@@ -76,8 +83,8 @@ export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; t
           </label>
           <div className="flex flex-wrap items-end gap-2">
             <label className="block min-w-36 flex-1 text-xs font-medium text-slate-700">
-              Target selesai
-              <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={`${inputCls} mt-1`} />
+              Target selesai{limit !== NO_DUE && ` (maks. ${fmtDate(limit)})`}
+              <input type="date" value={due} max={limit} onChange={(e) => { setDue(e.target.value); setError(""); }} className={`${inputCls} mt-1`} />
             </label>
             <button type="button" className={`${btnGhostCls} shrink-0 px-4 text-xs`} disabled={!title.trim()} onClick={add}>+ Tambah checkpoint</button>
           </div>
@@ -96,11 +103,11 @@ export function CheckpointChip({ store, task }: { store: Store; task: number }) 
   return <span className="ml-2"><Chip tone={late ? "red" : "gray"}>{list.filter((c) => c.done_at).length}/{list.length} checkpoint{late ? " · terlewat" : ""}</Chip></span>;
 }
 
-// Optional target of a task; saving happens on change (leaders only).
+// Optional "tugas inti" (table: targets) of a task; saving happens on change (leaders only).
 export function TargetSelect({ store, value, onChange, id }: { store: Store; value: number | null; onChange: (v: number | null) => void; id?: string }) {
   return (
-    <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} className={selectCls} aria-label="Target">
-      <option value="">Tanpa target</option>
+    <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} className={selectCls} aria-label="Tugas inti">
+      <option value="">Tanpa tugas inti</option>
       {store.targets.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
     </select>
   );
@@ -115,17 +122,16 @@ export function TargetsPanel({ store, viewer }: { store: Store; viewer: Person }
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-700">Target tahunan/bulanan. Progres target = rata-rata progres tugas yang dikaitkan.</p>
-        <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Target baru"}</button>
+        <p className="text-sm text-slate-700">Pekerjaan utama departemen, misalnya Pengadaan. Persentasenya = rata-rata progres sub tugasnya.</p>
+        <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas inti baru"}</button>
       </div>
       {showForm && <NewTarget store={store} viewer={viewer} onDone={() => setShowForm(false)} />}
       {store.targets.length === 0 ? (
-        <Empty>Belum ada target. Tugas tetap bisa jalan tanpa target.</Empty>
+        <Empty>Belum ada tugas inti. Tugas tetap bisa jalan tanpa tugas inti.</Empty>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {store.targets.map((t) => {
-            const tasks = store.tasks.filter((x) => x.target === t.id);
-            const avg = tasks.length ? Math.round(tasks.reduce((s, x) => s + x.progress, 0) / tasks.length) : 0;
+            const subs = store.targetTasks.filter((s) => s.target_id === t.id);
             return (
               <Card key={t.id} className="p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -140,26 +146,17 @@ export function TargetsPanel({ store, viewer }: { store: Store; viewer: Person }
                   {canManage(viewer, t.department_id) && (
                     <button
                       className="shrink-0 text-xs text-slate-600 hover:text-red-700"
-                      onClick={() => confirm(`Hapus target “${t.title}”? Tugasnya tetap ada, hanya lepas dari target.`) && store.removeTarget(t.id)}
+                      onClick={() => confirm(`Hapus tugas inti “${t.title}”? Sub tugasnya tetap ada, hanya lepas dari tugas inti ini.`) && store.removeTarget(t.id)}
                     >
                       Hapus
                     </button>
                   )}
                 </div>
-                <div className="mt-3"><Progress value={avg} /></div>
+                <div className="mt-3"><Progress value={targetPct(t.id, store.targetTasks)} /></div>
                 <div className="mt-2 text-xs text-slate-700">
-                  {tasks.length ? `${tasks.filter((x) => x.status === "Selesai").length} dari ${tasks.length} tugas selesai` : "Belum ada tugas yang dikaitkan."}
+                  {subs.length ? `${subs.filter((x) => x.status === "Selesai").length} dari ${subs.length} sub tugas selesai` : "Pilih tugas inti ini di form Tugas baru atau di detail tugas."}
                 </div>
-                {tasks.length > 0 && (
-                  <ul className="mt-2 space-y-1 text-sm">
-                    {tasks.map((x) => (
-                      <li key={x.id} className="flex justify-between gap-2">
-                        <span className="truncate">{x.title} <span className="text-xs text-slate-600">· {store.people.find((p) => p.id === x.assignee)?.name ?? "?"}</span></span>
-                        <span className="shrink-0 tabular-nums text-slate-700">{x.progress}%</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <div className="mt-2"><SubTasks store={store} target={t.id} /></div>
               </Card>
             );
           })}
@@ -176,6 +173,7 @@ function NewTarget({ store, viewer, onDone }: { store: Store; viewer: Person; on
   const [end, setEnd] = useState(`${year}-12-31`);
   const [dept, setDept] = useState<number | null>(viewer.role === "kadiv" ? null : viewer.department_id);
   const [error, setError] = useState("");
+  const departments = store.departments.filter((d) => canManage(viewer, d.id));
   const pickPeriod = (p: "tahun" | "bulan") => {
     setPeriod(p);
     const first = p === "tahun" ? `${year}-01-01` : `${today.slice(0, 7)}-01`;
@@ -194,8 +192,8 @@ function NewTarget({ store, viewer, onDone }: { store: Store; viewer: Person; on
         }}
       >
         <label className="text-xs text-slate-600">
-          Judul target
-          <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="cth: Digitalisasi arsip 2027" className={`${inputCls} mt-1`} autoFocus />
+          Judul tugas inti
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="cth: Pengadaan" className={`${inputCls} mt-1`} autoFocus />
         </label>
         <label className="text-xs text-slate-600">
           Jenis
@@ -213,12 +211,12 @@ function NewTarget({ store, viewer, onDone }: { store: Store; viewer: Person; on
           <input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} required className={`${inputCls} mt-1`} />
         </label>
         <button className={btnCls} disabled={!title.trim()}>Simpan</button>
-        {viewer.role === "kadiv" && (
+        {(viewer.role === "kadiv" || departments.length > 1) && (
           <label className="text-xs text-slate-600 sm:col-span-2">
             Untuk
             <select value={dept ?? ""} onChange={(e) => setDept(e.target.value ? Number(e.target.value) : null)} className={`${selectCls} mt-1`}>
-              <option value="">Seluruh divisi</option>
-              {store.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {viewer.role === "kadiv" && <option value="">Seluruh divisi</option>}
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </label>
         )}

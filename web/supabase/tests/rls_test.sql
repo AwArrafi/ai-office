@@ -51,7 +51,8 @@ insert into tasks (title, assignee, created_by, due) values
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from profiles') = 3, 'kadep sees only the 3 people of their department');
-select t.ok(t.n('select * from departments') = 1, 'kadep sees only their department');
+select t.ok(t.n('select * from departments') = 2, 'kadep sees the names of all departments (rooms in the office)');
+select t.ok(t.affected('update departments set acting_head = auth.uid() where id = 2') = 0, 'kadep cannot make themself acting head');
 select t.ok(t.n('select * from tasks') = 3, 'kadep sees tasks of their department (incl. their own), not department B');
 select t.ok(t.n('select * from tasks where id = 2') = 0, 'kadep cannot read a department B task');
 select t.ok(t.affected($$insert into tasks (title, assignee, due) values ('Baru', '00000000-0000-0000-0000-0000000000a1', app.today() + 3)$$) = 1, 'kadep gives a task to their staff');
@@ -251,11 +252,15 @@ select t.ok(t.n($$select * from activity_logs where action in ('tenggat_diubah',
 \set who :kadepA
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
+select t.ok(t.affected('update tasks set start_date = start_date - 3 where id = 1') = 1, 'kadep moves the start date of their staff''s task');
+select t.ok(t.n($$select * from activity_logs where action = 'mulai_diubah' and object_id = 1$$) = 1, 'a start date change is logged');
+select t.refused('update tasks set start_date = due + 1 where id = 1', 'start date after the deadline');
 select t.ok(t.affected($$insert into targets (title, period, start_date, end_date, department_id) values ('Digitalisasi arsip', 'tahun', '2027-01-01', '2027-12-31', 1)$$) = 1, 'kadep sets a target for their department');
 select t.refused($$insert into targets (title, period, start_date, end_date, department_id) values ('X', 'bulan', '2027-01-01', '2027-01-31', 2)$$, 'kadep sets a target for department B');
 select t.refused($$insert into targets (title, period, start_date, end_date) values ('X', 'tahun', '2027-01-01', '2027-12-31')$$, 'kadep sets a division-wide target');
 select t.refused($$insert into targets (title, period, start_date, end_date, department_id) values ('X', 'tahun', '2027-12-31', '2027-01-01', 1)$$, 'target ending before it starts');
 select id as tgt from targets \gset
+select t.refused($$update profiles set department_id = 2 where id = '00000000-0000-0000-0000-0000000000a1'$$, 'kadep moves their staff to department B');
 select t.ok(t.affected(format('update tasks set target_id = %s where id = 1', :tgt)) = 1, 'kadep links their staff''s task to the target');
 select t.ok(t.affected($$insert into checkpoints (task_id, title, due) values (1, 'Gedung A', app.today() + 1), (1, 'Gedung B', app.today() + 3)$$) = 2, 'kadep adds checkpoints to their staff''s task');
 select t.ok((select progress = 0 from tasks where id = 1), 'a task with checkpoints takes its progress from them');
@@ -264,6 +269,7 @@ select id as cp1 from checkpoints where title = 'Gedung A' \gset
 \set who :kadepB
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
+select t.ok(t.n('select * from target_tasks()') = 0, 'kadep B cannot see sub tasks of a department A target');
 select t.ok(t.n('select * from targets') = 0 and t.affected('delete from targets') = 0, 'kadep B cannot see or remove department A targets');
 select t.refused(format('update tasks set target_id = %s where id = 2', :tgt), 'kadep B links a task to a department A target');
 select t.ok(t.n('select * from checkpoints') = 0, 'kadep B cannot see department A checkpoints');
@@ -274,6 +280,19 @@ select t.refused(format('select public.tick_checkpoint(%s, true)', :cp1), 'kadep
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from targets') = 1, 'staff sees their department''s target');
+
+\set who :staffA2
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+-- (deactivated above: first nothing, then active again)
+select t.ok(t.n('select * from target_tasks()') = 0, 'a deactivated account sees no sub tasks');
+reset role; update profiles set active = true where id = :'staffA2'; set role authenticated;
+select t.ok((select count(*) = 1 and bool_and(title is not null and assignee = '00000000-0000-0000-0000-0000000000a1') from target_tasks()), 'staff sees a colleague''s sub task under their department''s target');
+select t.ok(t.n('select * from tasks where id = 1') = 0 and t.n('select * from task_updates where task_id = 1') = 0 and t.n('select * from checkpoints where task_id = 1') = 0, 'the task itself, its updates and checkpoints stay closed to the colleague');
+
+\set who :staffA1
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
 select t.refused($$insert into checkpoints (task_id, title, due) values (1, 'X', app.today())$$, 'staff adds a checkpoint to an assigned task');
 select t.ok(t.affected($$insert into checkpoints (task_id, title, due) select id, 'Kabel', app.today() from tasks where title = 'Bantu pasang printer'$$) = 1, 'staff adds a checkpoint to their own side task');
 select t.refused($$update checkpoints set done_at = now()$$, 'staff ticks by editing the row');
@@ -296,6 +315,49 @@ set role authenticated;
 select t.ok(t.affected($$insert into targets (title, period, start_date, end_date) values ('Target divisi', 'tahun', '2027-01-01', '2027-12-31')$$) = 1, 'kadiv sets a division-wide target');
 select t.ok(t.affected(format('delete from targets where id = %s', :tgt)) = 1, 'kadiv removes a department target');
 select t.ok((select target_id is null from tasks where id = 1), 'removing a target keeps its tasks');
+update tasks set target_id = (select id from targets where title = 'Target divisi') where id in (1, 2);
+select t.ok(t.n('select * from target_tasks() where title is not null') = 2, 'kadiv sees every sub task of a division-wide target');
+select t.ok(t.affected($$update profiles set department_id = 2 where id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'kadiv moves a member to another department');
+select t.ok(t.n($$select * from activity_logs where action = 'anggota_dipindah'$$) = 1, 'moving a member is logged');
+update profiles set department_id = 1 where id = '00000000-0000-0000-0000-0000000000a1';
+
+\set who :staffA2
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok((select count(*) = 2 and count(title) = 1 and count(assignee) = 1 from target_tasks()), 'in a division-wide target, another department''s sub task shows only its progress');
+
+-- ------------------------------------------------ acting head: kadep A also leads department 2
+\set who :kadiv
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected($$update departments set acting_head = '00000000-0000-0000-0000-00000000000a' where id = 2$$) = 1, 'kadiv makes kadep A acting head of department 2');
+select t.ok(t.n($$select * from activity_logs where action = 'kadep_sementara_diatur'$$) = 1, 'setting an acting head is logged');
+
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from tasks where id = 2') = 1, 'acting head sees department 2 tasks');
+select t.ok(t.affected('update tasks set due = due + 1 where id = 2') = 1, 'acting head moves a department 2 deadline');
+select t.ok(t.affected($$insert into targets (title, period, start_date, end_date, department_id) values ('Infra', 'tahun', '2027-01-01', '2027-12-31', 2)$$) = 1, 'acting head adds a department 2 target');
+select t.ok(t.affected($$update profiles set department_id = 2 where id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'a kadep moves staff between the departments they lead');
+select t.ok(t.affected($$update profiles set department_id = 1 where id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'and back');
+select t.refused($$update profiles set role = 'kadep' where id = '00000000-0000-0000-0000-0000000000b1'$$, 'acting head promotes a department 2 staff');
+select t.ok((select bool_and(title is not null) from target_tasks()), 'acting head sees department 2 sub tasks in full');
+
+\set who :kadepB
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from tasks where id = 1') = 0, 'kadep B still cannot see department 1');
+select t.ok(t.affected('update departments set acting_head = null where id = 2') = 0, 'kadep B cannot remove the acting head');
+
+\set who :kadiv
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+update departments set acting_head = null where id = 2;
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from tasks where id = 2') = 0, 'access ends when the acting head is removed');
 
 -- ------------------------------------------------ anonymous visitor
 reset role; set request.jwt.claim.sub = '';
@@ -303,5 +365,6 @@ set role anon;
 select t.refused('select * from tasks', 'anonymous visitor reads tasks');
 select t.refused('select * from profiles', 'anonymous visitor reads people');
 select t.refused('select * from public.directory()', 'anonymous visitor reads the directory');
+select t.refused('select * from public.target_tasks()', 'anonymous visitor reads sub tasks');
 reset role;
 \echo 'ALL RLS TESTS PASSED'

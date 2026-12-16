@@ -17,10 +17,10 @@ export async function POST(req: Request) {
   if (!/^[a-z0-9._-]{3,30}$/.test(username)) return fail(400, "Username 3–30 karakter: huruf kecil, angka, titik, minus, atau garis bawah.");
   if (password.length < PASSWORD_MIN) return fail(400, `Password minimal ${PASSWORD_MIN} karakter.`);
 
-  // Kadiv adds a kadep or staff to any department; a kadep adds staff to their own department (PRD v2.1 §3).
+  // Kadiv adds a kadep or staff to any department; a kadep adds staff to a department they lead (checked by RLS on insert below).
   let department_id: number | null;
   if (c.me.role === "kadiv" && (role === "kadep" || role === "staff")) department_id = Number(b.department_id) || null;
-  else if (c.me.role === "kadep" && role === "staff") department_id = c.me.department_id;
+  else if (c.me.role === "kadep" && role === "staff") department_id = Number(b.department_id) || c.me.department_id;
   else return fail(403, "Kamu tidak boleh menambah anggota dengan peran itu.");
   if (!department_id) return fail(400, "Pilih departemennya.");
 

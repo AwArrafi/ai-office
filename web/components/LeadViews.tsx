@@ -3,7 +3,7 @@
 // Menus for leaders. Kadep and Kadiv share them; visiblePeople() narrows what each one sees.
 import { Fragment, useState } from "react";
 import type { View } from "@/app/page";
-import { ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
+import { leads, ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
 import { kpi } from "@/lib/kpi";
 import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
@@ -213,9 +213,9 @@ export function TeamTasks({ store, viewer }: Props) {
 
   return (
     <>
-      <PageHeader title="Tugas Tim" desc="Yang dipantau tenggat; update progres dari anggota jadi riwayat pengerjaan. Klik baris untuk riwayat & ubah tenggat.">
+      <PageHeader title="Tugas Tim" desc="Yang dipantau tenggat; update progres dari anggota jadi riwayat pengerjaan. Klik baris untuk riwayat & ubah jadwal.">
         <div className="flex flex-wrap items-center gap-3">
-          <Tabs value={view} onChange={setView} items={[["tasks", "Tugas"], ["targets", `Target (${store.targets.length})`]]} />
+          <Tabs value={view} onChange={setView} items={[["tasks", "Tugas"], ["targets", `Tugas inti (${store.targets.length})`]]} />
           {view === "tasks" && <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas baru"}</button>}
         </div>
       </PageHeader>
@@ -272,16 +272,12 @@ export function TeamTasks({ store, viewer }: Props) {
                     <tr className="bg-white/30">
                       <td colSpan={6} className="px-4 py-4">
                         <div className="space-y-4">
-                          {/* settings in one row: start, deadline, target */}
-                          <div className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-3">
-                            <div className="text-sm">
-                              <div className="text-xs font-medium text-slate-700">Mulai</div>
-                              <div className="mt-2 font-medium text-blue-950">{fmtDate(t.created)}</div>
-                              {t.description && <p className="mt-2 text-xs text-slate-700">{t.description}</p>}
-                            </div>
-                            <DueEditor store={store} id={t.id} due={t.due} min={t.created} />
+                          {/* settings in one row: schedule, tugas inti */}
+                          <div className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-[2fr_1fr]">
+                            {t.description && <p className="text-sm text-slate-700 sm:col-span-2">{t.description}</p>}
+                            <ScheduleEditor store={store} id={t.id} start={t.created} due={t.due} />
                             <label className="block text-xs font-medium text-slate-700">
-                              Target
+                              Tugas inti
                               <div className="mt-1"><TargetSelect store={store} value={t.target} onChange={(v) => store.setTaskTarget(t.id, v)} /></div>
                             </label>
                           </div>
@@ -314,8 +310,9 @@ export function TeamTasks({ store, viewer }: Props) {
   );
 }
 
-// Deadline edit for leaders; saved on button press so half-typed dates never reach the database.
-function DueEditor({ store, id, due, min }: { store: Store; id: number; due: string; min: string }) {
+// Start and deadline edit for leaders; saved on button press so half-typed dates never reach the database.
+function ScheduleEditor({ store, id, start, due }: { store: Store; id: number; start: string; due: string }) {
+  const [from, setFrom] = useState(start);
   const [value, setValue] = useState(due === NO_DUE ? "" : due);
   const [msg, setMsg] = useState("");
   return (
@@ -323,15 +320,22 @@ function DueEditor({ store, id, due, min }: { store: Store; id: number; due: str
       className="space-y-1"
       onSubmit={async (e) => {
         e.preventDefault();
-        const err = await store.setDue(id, value);
-        setMsg(err ?? "Tenggat disimpan ✓");
+        const err = await store.setSchedule(id, from, value);
+        setMsg(err ?? "Jadwal disimpan ✓");
       }}
     >
-      <label className="block text-xs font-medium text-slate-700" htmlFor={`due-${id}`}>Tenggat (diatur pimpinan)</label>
-      <div className="flex gap-2">
-        <input id={`due-${id}`} type="date" value={value} min={min} required onChange={(e) => { setValue(e.target.value); setMsg(""); }} className={inputCls} />
-        <button className={`${btnGhostCls} shrink-0`} disabled={!value || value === due}>Simpan</button>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-36 flex-1 text-xs font-medium text-slate-700">
+          Mulai
+          <input type="date" value={from} required onChange={(e) => { setFrom(e.target.value); setMsg(""); }} className={`${inputCls} mt-1`} />
+        </label>
+        <label className="min-w-36 flex-1 text-xs font-medium text-slate-700">
+          Tenggat
+          <input type="date" value={value} min={from} required onChange={(e) => { setValue(e.target.value); setMsg(""); }} className={`${inputCls} mt-1`} />
+        </label>
+        <button className={`${btnGhostCls} shrink-0`} disabled={!from || !value || (from === start && value === due)}>Simpan</button>
       </div>
+      <p className="text-xs text-slate-600">Ketepatan waktu dinilai dari tenggat ini, bukan jadwal RKA.</p>
       {msg && <p className={`text-xs ${msg.endsWith("✓") ? "text-emerald-700" : "text-red-700"}`}>{msg}</p>}
     </form>
   );
@@ -340,6 +344,7 @@ function DueEditor({ store, id, due, min }: { store: Store; id: number; due: str
 function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone: () => void }) {
   const [title, setTitle] = useState("");
   const [assignee, setAssignee] = useState(team[0]?.id ?? "");
+  const [start, setStart] = useState(today);
   const [due, setDue] = useState(inDays(7));
   const [description, setDescription] = useState("");
   const [target, setTarget] = useState<number | null>(null);
@@ -354,12 +359,12 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           e.preventDefault();
           if (!title.trim() || !assignee || busy) return;
           setBusy(true);
-          const err = await store.addTask({ title: title.trim(), assignee, due, description: description.trim(), target }, steps.filter((c) => c.title.trim()).map((c) => ({ ...c, title: c.title.trim() })));
+          const err = await store.addTask({ title: title.trim(), assignee, start_date: start, due, description: description.trim(), target }, steps.filter((c) => c.title.trim()).map((c) => ({ ...c, title: c.title.trim() })));
           setBusy(false);
           if (err) setError(err);
           else onDone();
         }}
-        className="grid gap-3 sm:grid-cols-[1fr_180px_170px_auto] sm:items-end"
+        className="grid gap-3 sm:grid-cols-2 sm:items-end lg:grid-cols-[1fr_180px_150px_150px_auto]"
       >
         <label className="text-xs text-slate-600">
           Judul tugas
@@ -372,19 +377,23 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           </select>
         </label>
         <label className="text-xs text-slate-600">
+          Mulai
+          <input type="date" value={start} onChange={(e) => setStart(e.target.value)} required className={`${inputCls} mt-1`} />
+        </label>
+        <label className="text-xs text-slate-600">
           Tenggat
-          <input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} required className={`${inputCls} mt-1`} />
+          <input type="date" value={due} min={start > today ? start : today} onChange={(e) => setDue(e.target.value)} required className={`${inputCls} mt-1`} />
         </label>
         <button className={btnCls} disabled={!title.trim() || busy}>{busy ? "Menyimpan…" : "Simpan"}</button>
-        <label className="text-xs text-slate-600 sm:col-span-4">
+        <label className="text-xs text-slate-600 sm:col-span-2 lg:col-span-5">
           Rincian <span className="text-slate-600">(opsional)</span>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Apa yang diharapkan, batasan, kontak terkait" className={`${inputCls} mt-1`} />
         </label>
         <label className="text-xs text-slate-600 sm:col-span-2">
-          Target <span className="text-slate-600">(opsional)</span>
+          Tugas inti <span className="text-slate-600">(opsional; tugas ini jadi sub tugasnya)</span>
           <div className="mt-1"><TargetSelect store={store} value={target} onChange={setTarget} /></div>
         </label>
-        <div className="space-y-2 text-xs text-slate-600 sm:col-span-4">
+        <div className="space-y-2 text-xs text-slate-600 sm:col-span-2 lg:col-span-5">
           <div>Checkpoint <span className="text-slate-600">(opsional; kalau diisi, progres dihitung dari checkpoint yang dicentang)</span></div>
           {steps.map((c, i) => (
             <div key={i} className="flex gap-2">
@@ -395,7 +404,7 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           ))}
           <button type="button" className={`${btnGhostCls} text-xs`} onClick={() => setSteps([...steps, { title: "", due }])}>+ Checkpoint</button>
         </div>
-        {error && <p role="alert" className="text-sm text-red-700 sm:col-span-4">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2 lg:col-span-5">{error}</p>}
       </form>
     </Card>
   );
@@ -703,19 +712,21 @@ export function Members({ store, viewer }: Props) {
           <Empty>Belum ada anggota. Tambahkan lewat tab “+ Tambah”.</Empty>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {team.map((p) => <MemberCard key={p.id} store={store} person={p} />)}
+            {team.map((p) => <MemberCard key={p.id} store={store} viewer={viewer} person={p} />)}
           </div>
         ))}
     </>
   );
 }
 
-function MemberCard({ store, person: p }: { store: Store; person: Person }) {
+function MemberCard({ store, viewer, person: p }: { store: Store; viewer: Person; person: Person }) {
   const [mode, setMode] = useState<"" | "password">("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const open = store.tasks.filter((t) => t.assignee === p.id && t.status !== "Selesai").length;
   const department = store.departments.find((d) => d.id === p.department_id)?.name;
+  // Where the viewer may move them: the kadiv anywhere, a kadep between the departments they lead.
+  const places = viewer.role === "kadiv" ? store.departments : p.role === "staff" ? store.departments.filter((d) => leads(viewer, d.id)) : [];
   return (
     <Card className="p-4">
       <div className="flex items-center gap-3">
@@ -726,6 +737,22 @@ function MemberCard({ store, person: p }: { store: Store; person: Person }) {
         </div>
         <StateDot state={deskState(p.id, store.tasks)} />
       </div>
+      {places.length > 1 && (
+        <label className="mt-3 block text-xs font-medium text-slate-700">
+          Departemen
+          <select
+            value={p.department_id ?? ""}
+            className={`${selectCls} mt-1`}
+            onChange={async (e) => {
+              const to = store.departments.find((d) => d.id === Number(e.target.value))!;
+              if (!confirm(`Pindahkan ${p.name} ke ${to.name}? Tugasnya ikut pindah dan selanjutnya dipantau pimpinan ${to.name}.`)) return;
+              setMsg((await store.setDepartment(p.id, to.id)) ?? "");
+            }}
+          >
+            {places.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </label>
+      )}
       {mode === "password" ? (
         <form
           className="mt-3 space-y-2"
@@ -769,11 +796,11 @@ function MemberCard({ store, person: p }: { store: Store; person: Person }) {
 
 function AddMember({ store, viewer, onDone }: { store: Store; viewer: Person; onDone: () => void }) {
   const isKadiv = viewer.role === "kadiv";
-  const [form, setForm] = useState({ name: "", username: "", password: "", title: "Staff", role: "staff" as Role, gender: "l" as "l" | "p", department_id: store.departments[0]?.id ?? null });
+  const [form, setForm] = useState({ name: "", username: "", password: "", title: "Staff", role: "staff" as Role, gender: "l" as "l" | "p", department_id: viewer.role === "kadiv" ? store.departments[0]?.id ?? null : viewer.department_id });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
-  const departmentName = store.departments.find((d) => d.id === viewer.department_id)?.name;
+  const mine = store.departments.filter((d) => leads(viewer, d.id));
 
   if (isKadiv && store.departments.length === 0) return <Empty>Buat departemen dulu di tab “Departemen”, baru tambah Kadep dan staff.</Empty>;
   return (
@@ -782,7 +809,7 @@ function AddMember({ store, viewer, onDone }: { store: Store; viewer: Person; on
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
-          const err = await store.addMember({ ...form, department_id: isKadiv ? form.department_id : viewer.department_id });
+          const err = await store.addMember(form);
           setBusy(false);
           if (err) setError(err);
           else onDone();
@@ -842,7 +869,16 @@ function AddMember({ store, viewer, onDone }: { store: Store; viewer: Person; on
             </label>
           </div>
         ) : (
-          <p className="text-sm text-slate-700">Ditambahkan sebagai <b>staff</b> di <b>{departmentName ?? "departemenmu"}</b>.</p>
+          <div className="text-sm text-slate-700">
+            Ditambahkan sebagai <b>staff</b> di{" "}
+            {mine.length > 1 ? (
+              <select value={form.department_id ?? ""} onChange={(e) => set({ department_id: Number(e.target.value) })} aria-label="Departemen" className={`${selectCls} mt-1`}>
+                {mine.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            ) : (
+              <b>{mine[0]?.name ?? "departemenmu"}.</b>
+            )}
+          </div>
         )}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
         <div className="flex gap-2">
@@ -871,12 +907,22 @@ function Departments({ store }: { store: Store }) {
       <ul className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {store.departments.map((d) => {
           const members = store.people.filter((p) => p.department_id === d.id);
+          const own = members.find((p) => p.role === "kadep");
           return (
             <li key={d.id} className="rounded-2xl border border-white/80 bg-white/60 p-4">
               <div className="font-semibold text-blue-950">{d.name}</div>
               <div className="mt-0.5 text-sm text-slate-700">
-                {members.length} anggota · Kadep: {members.find((p) => p.role === "kadep")?.name ?? "belum ada"}
+                {members.length} anggota · Kadep: {own?.name ?? "belum ada"}
               </div>
+              {(!own || d.acting_head) && (
+                <label className="mt-2 block text-xs font-medium text-slate-700">
+                  Dipimpin sementara oleh
+                  <select value={d.acting_head ?? ""} onChange={async (e) => setError((await store.setActingHead(d.id, e.target.value || null)) ?? "")} className={`${selectCls} mt-1`}>
+                    <option value="">Kadiv langsung</option>
+                    {store.people.filter((p) => p.role === "kadep").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </label>
+              )}
             </li>
           );
         })}
@@ -910,6 +956,7 @@ const ACTION: Record<string, (e: LogEntry, who: string, title: string) => LogRow
   tugas_dihapus: (e, who) => ["red", "Hapus tugas", String(e.detail.judul), `Milik ${who}`],
   tugas_dialihkan: (_e, who, title) => ["blue", "Alihkan tugas", title, `Ke ${who}`],
   status_diubah: (e, _w, title) => ["blue", "Ubah status", title, `${e.detail.dari} → ${e.detail.ke}`],
+  mulai_diubah: (e, _w, title) => ["amber", "Ubah tanggal mulai", title, `${fmtDate(String(e.detail.dari))} → ${fmtDate(String(e.detail.ke))}`],
   tenggat_diubah: (e, _w, title) => ["amber", "Ubah tenggat", title, `${e.detail.dari ? fmtDate(String(e.detail.dari)) : "Tanpa tenggat"} → ${e.detail.ke ? fmtDate(String(e.detail.ke)) : "tanpa tenggat"}`],
   lampiran_ditambah: (e, _w, title) => ["green", e.detail.jenis === "file" ? "Lampirkan file" : "Lampirkan link", title, String(e.detail.judul)],
   lampiran_dihapus: (e, _w, title) => ["red", "Hapus lampiran", title, String(e.detail.judul)],
@@ -919,12 +966,14 @@ const ACTION: Record<string, (e: LogEntry, who: string, title: string) => LogRow
   checkpoint_dibatalkan: (e, _w, title) => ["amber", "Batal centang", title, String(e.detail.judul)],
   komentar_ditambah: (e, _w, title) => ["blue", "Komentar", title, String(e.detail.judul)],
   komentar_dihapus: (e, _w, title) => ["red", "Hapus komentar", title, String(e.detail.judul)],
-  target_dibuat: (e) => ["green", "Target baru", String(e.detail.judul)],
-  target_dihapus: (e) => ["red", "Hapus target", String(e.detail.judul)],
+  target_dibuat: (e) => ["green", "Tugas inti baru", String(e.detail.judul)],
+  target_dihapus: (e) => ["red", "Hapus tugas inti", String(e.detail.judul)],
   laporan_dikirim: () => ["blue", "Kirim update", "Update progres"],
   ai_diminta: (e, who) =>
     e.detail.jenis === "perbaiki_catatan" ? ["gray", "Minta AI", "Catatan sendiri", "Perbaiki kalimat"] : ["gray", "Minta AI", who, e.detail.jenis === "rekap_anggota" ? "Rekap anggota" : "Rapikan laporan"],
   anggota_ditambah: (e) => ["green", "Anggota baru", String(e.detail.nama), ROLE_LABEL[e.detail.peran as Role] ?? String(e.detail.peran)],
+  kadep_sementara_diatur: (e, who) => ["blue", e.detail.aktif ? "Atur Kadep sementara" : "Cabut Kadep sementara", String(e.detail.departemen), who],
+  anggota_dipindah: (e, who) => ["blue", "Pindah departemen", who, `${e.detail.dari} → ${e.detail.ke}`],
   anggota_dinonaktifkan: (_e, who) => ["red", "Nonaktifkan anggota", who],
   anggota_diaktifkan: (_e, who) => ["green", "Aktifkan anggota", who],
   password_direset: (_e, who) => ["amber", "Reset password", who],

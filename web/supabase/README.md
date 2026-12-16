@@ -15,13 +15,16 @@ Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Of
   - `20261214000000_task_files.sql`: lampiran file. Bucket Storage privat `lampiran` (maks 10 MB, PDF/Office/gambar/teks/zip), file di folder `<id tugas>/…`, aturan akses sama dengan lampiran link; dicatat di `task_links` (`file_path`, `size`). Tes lokal memakai tiruan `storage` di `auth_stub.sql`.
   - `20261214010000_targets_checkpoints.sql`: target (Kadiv/Kadep), `tasks.target_id`, checkpoint per tugas; progres otomatis dari checkpoint (`sync_progress`), centang lewat `tick_checkpoint`.
   - `20261216000000_update_comments.sql`: komentar per update progres, antara pemilik tugas dan pimpinannya. Tidak bisa diedit; hanya penulisnya yang bisa menghapus; tercatat di log.
+  - `20261216010000_log_start_date.sql`: perubahan tanggal mulai tugas ikut tercatat di log (`mulai_diubah`).
+  - `20261216020000_department_rooms.sql`: fungsi `target_tasks()` (sub tugas dari tugas inti, terbuka untuk satu departemen) dan log pindah departemen (`anggota_dipindah`). **Wajib dijalankan**, aplikasi memanggil fungsi ini saat memuat data.
+  - `20261216030000_acting_head.sql`: Kadep sementara (`departments.acting_head`, fungsi `app.leads`), dan nama departemen terbuka untuk semua anggota. **Wajib dijalankan**, aplikasi membaca kolom ini saat memuat data.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)
 
-Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 172 cek lulus.
+Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 198 cek lulus.
 
-- **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemennya sendiri. Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
+- **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemen yang dia pimpin (miliknya, plus yang dia pegang sementara). Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
 - **Staff** hanya melihat miliknya sendiri. Dia hanya bisa membuat tugas sampingan untuk dirinya sendiri (mulai hari ini, tanpa tenggat); dia tidak bisa mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.
 - **Kadiv** melihat dan mengatur semuanya.
 - Akun yang dinonaktifkan tidak melihat apa pun. Pengunjung tanpa login ditolak.

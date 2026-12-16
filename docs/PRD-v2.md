@@ -182,6 +182,7 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Contoh: Target "Digitalisasi arsip 2027" → Tugas "Scan arsip 2020" → Checkpoint "Gedung A selesai (15 Jan)", "Gedung B selesai (31 Jan)".
 - Tugas yang punya checkpoint: progres % dihitung otomatis dari checkpoint yang selesai. Tugas tanpa checkpoint: progres diisi staff seperti sekarang.
 - Checkpoint dibuat pimpinan saat memberi tugas (atau sesudahnya di detail tugas); staff hanya boleh menambah di tugas sampingannya sendiri. [DECIDED 14 Des 2026]
+- Tanggal checkpoint tidak boleh melewati tenggat tugas (dicek di form). Tugas telat hanya dinilai dari tenggat; checkpoint terlewat cuma peringatan dan masuk KPI "Checkpoint tepat waktu". [DECIDED 16 Des 2026]
 - Target dibuat Kadiv (seluruh divisi atau departemen mana pun) dan Kadep (departemennya sendiri). Checkpoint selalu opsional. [DECIDED 14 Des 2026]
 - Centang checkpoint: pemegang tugas atau atasannya (fungsi `tick_checkpoint`). Semua dicentang = Selesai; batal centang membuka lagi tugasnya. Update progres staff tidak bisa menimpa progres dari checkpoint.
 - Tidak ada edit target/checkpoint: hapus lalu buat ulang. Progres target = rata-rata progres tugas yang dikaitkan; menghapus target tidak menghapus tugasnya.
@@ -260,3 +261,14 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Atasan dan pemegang tugas bisa berkomentar di tiap update progres. Bukan chat bebas (chat tetap di luar MVP).
 - Yang bisa melihat tugas bisa membaca; komentar tidak bisa diedit, hanya dihapus penulisnya; tercatat di log.
 - Staff melihat tanda di Tugas Saya sampai dia membalas. Tidak ada notifikasi email/WA atau tanda "dibaca".
+
+## 12.15 Tugas inti, ruangan departemen & RKA [DISETUJUI bertahap; Tahap 1 & 2: 16 Des 2026]
+- **"Target" (§12.3) sekarang bernama "Tugas inti"** di aplikasi; tabelnya tetap `targets`. Contoh: Tugas inti "Pengadaan" → sub tugas "Pengadaan server" (70%) dan "Pengadaan software" (80%) → Pengadaan 75%. Rata-rata sama rata, tanpa bobot.
+- **Tanggal mulai dan tenggat diatur Kadep/Kadiv** per tugas. Ketepatan waktu dinilai dari tenggat itu; jadwal RKA hanya pedoman dan tidak dipakai menilai. Perubahan tanggal mulai tercatat di log (`mulai_diubah`).
+- Tahap: 1) tugas inti + tanggal mulai (jadi); 2) ruangan 3D per departemen yang bisa diklik (jadi); 3) import RKA dari Excel; 4) riwayat per tugas inti. Tahap 3–4 belum dimulai.
+- **Ruangan:** tiap departemen punya ruangan bersekat berisi staffnya; Kadep punya ruang sendiri di sebelah ruang Kadiv; klik lantai atau tombol ruangan = tugas inti per tahun, persentase, dan sub tugasnya. Ruang Kadiv = tugas inti seluruh divisi. Persentase ruangan = rata-rata tugas intinya; tugas inti tanpa sub tugas dihitung 0%. Staff juga melihatnya di Beranda (tanpa 3D).
+- **Staff boleh melihat semua sub tugas di departemennya** [DECIDED 16 Des 2026]: judul, nama, status, progres, jadwal (fungsi `target_tasks`). Update, komentar, lampiran, checkpoint tetap tertutup. Di tugas inti seluruh divisi, sub tugas departemen lain hanya terlihat progresnya.
+- **Kadep sementara** [DECIDED 16 Des 2026]: satu Kadep bisa memimpin departemen lain yang belum punya Kadep (`departments.acting_head`), dengan hak yang sama seperti di departemennya sendiri. Diatur Kadiv di Anggota → Departemen; tercatat di log. Dipakai untuk Software dan Infra selama Kadep masih satu.
+- Nama semua departemen terlihat oleh semua anggota (untuk ruangan di kantor); isinya tetap tertutup.
+- **Pindah departemen** diatur Kadiv di kartu Anggota, atau Kadep antar departemen yang dia pimpin. Tugas ikut orangnya; tercatat di log (`anggota_dipindah`).
+- [OPEN] Format file RKA.

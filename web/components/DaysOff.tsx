@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ABSENCE_LABEL, type Absence, type AbsenceKind, type Person, STATUS_LABEL_ABSENCE, addDays, today } from "@/lib/mock";
+import { leads, ABSENCE_LABEL, type Absence, type AbsenceKind, type Person, STATUS_LABEL_ABSENCE, addDays, today } from "@/lib/mock";
 import type { Store } from "@/lib/store";
 import { Card, Chip, btnCls, btnGhostCls, fmtDate, inputCls, selectCls } from "./ui";
 
@@ -9,7 +9,7 @@ const range = (a: string, b: string) => (a === b ? fmtDate(a) : `${fmtDate(a)} â
 
 // Mirrors app.can_assign() in the database (which is what actually enforces it): who may approve or record leave for whom.
 const canDecide = (viewer: Person, p: Person) =>
-  viewer.role === "kadiv" || (viewer.role === "kadep" && p.role === "staff" && p.department_id === viewer.department_id);
+  viewer.role === "kadiv" || (p.role === "staff" && leads(viewer, p.department_id));
 
 const STATUS_TONE = { diajukan: "amber", disetujui: "green", ditolak: "red" } as const;
 

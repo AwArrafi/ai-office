@@ -4,17 +4,18 @@
 // faint ink edges, chibi figures, glass partitions and signage painted on the floor.
 import { Edges, OrbitControls, RoundedBox } from "@react-three/drei";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasTexture, type Group, type Mesh, RepeatWrapping, SRGBColorSpace } from "three";
 import { lookOf } from "@/lib/look";
-import { DEPARTMENT, type DeskState, type Person, type Task, deskState } from "@/lib/mock";
+import { type DeskState, type Person, type Task, deskState } from "@/lib/mock";
+import type { Room } from "@/lib/targets";
 
 type V3 = [number, number, number];
 
 // Layout in metres: x left→right, z back→front (camera looks from the front).
 const W = 26; // floor x from -13 to 13
 const D = 18; // floor z from -9 to 9
-const ROOM_FRONT = -2; // kadiv/kadep rooms span z -9..-2, staff room z -2..9
+const ROOM_FRONT = -2; // kadiv and kadep rooms span z -9..-2, the department rooms z -2..9
 const WALL_H = 1.5;
 const DOOR = 2;
 
@@ -36,21 +37,46 @@ const C = {
 };
 const STATE_COLOR: Record<DeskState, string> = { late: "#dc2626", soon: "#f59e0b", ok: "#22c55e" };
 
-// Staff desks in two clusters of 4, desks face to face. f=1 sits facing the camera, f=-1 has its back to it.
-// Front-facing seats come first so a small team shows faces.
-// shortcut: fixed 8 seats; add a third cluster when the team passes 8.
-const STAFF_SEATS: { x: number; z: number; f: 1 | -1 }[] = [
-  { x: -6.3, z: 3.1, f: 1 }, { x: -4.7, z: 3.1, f: 1 }, { x: 4.7, z: 3.1, f: 1 }, { x: 6.3, z: 3.1, f: 1 },
-  { x: -6.3, z: 3.9, f: -1 }, { x: -4.7, z: 3.9, f: -1 }, { x: 4.7, z: 3.9, f: -1 }, { x: 6.3, z: 3.9, f: -1 },
-];
+// The department rooms share the front of the floor side by side.
+// shortcut: the floor fits 5 rooms; make W grow with the departments when there are more (the side panel lists them all).
+const MAX_ROOMS = 5;
+const MAX_KADEPS = 3;
+const ROOM_TINTS = ["#cfe3d2", "#d3dff0", "#f0dcc6", "#e3d6ea", "#f1ead0"];
 
-// away: person id → reason (Sakit, Cuti, ...) for approved leave today; their figure dozes at the desk.
-type Props = { people: Person[]; tasks: Task[]; selectedId: string | null; onSelect: (id: string) => void; away?: Record<string, string> };
+type Seat = { x: number; z: number; f: 1 | -1 };
 
-export default function Office3D({ people, tasks, selectedId, onSelect, away = {} }: Props) {
+// Desk clusters of 4 (two facing two) for n staff in a room of width w centred on x.
+// f=1 faces the camera, f=-1 has its back to it; front-facing seats fill first so a small team shows faces.
+// shortcut: two rows of clusters per room (8 seats in the narrowest room); add a row when a team outgrows it.
+function clusters(x: number, w: number, n: number) {
+  const cols = Math.min(Math.max(1, Math.floor((w - 0.6) / 3.8)), Math.max(1, Math.ceil(n / 4)));
+  const gap = Math.min(w / cols, 5);
+  const rows = n > cols * 4 ? [3.1, 6.2] : [3.5];
+  const centers = rows.map((z) => Array.from({ length: cols }, (_, i) => ({ x: x + (i - (cols - 1) / 2) * gap, z })));
+  const seats: Seat[] = centers.flatMap((row) =>
+    ([1, -1] as const).flatMap((f) => row.flatMap((c) => [-0.8, 0.8].map((dx) => ({ x: c.x + dx, z: c.z - 0.4 * f, f })))),
+  );
+  return { centers: centers.flat(), seats };
+}
+
+type Props = {
+  people: Person[];
+  tasks: Task[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  away?: Record<string, string>; // person id → reason (Sakit, Cuti, ...) for approved leave today; their figure dozes at the desk
+  rooms: { id: number; name: string; pct: number | null }[]; // one per department; pct null = no tugas inti, or not visible
+  room: Room | null;
+  onRoom: (room: Room) => void;
+};
+
+export default function Office3D({ people, tasks, selectedId, onSelect, away = {}, rooms, room, onRoom }: Props) {
   const kadiv = people.find((p) => p.role === "kadiv");
-  const kadep = people.find((p) => p.role === "kadep");
-  const staff = people.filter((p) => p.role === "staff").slice(0, STAFF_SEATS.length);
+  // Kadeps share the back right; one room each. A kadep may lead several departments, so they do not sit in one of them.
+  const kadeps = people.filter((p) => p.role === "kadep").slice(0, MAX_KADEPS);
+  const office = W / 2 / Math.max(1, kadeps.length);
+  const shown = rooms.slice(0, MAX_ROOMS);
+  const width = W / Math.max(1, shown.length);
   const seat = (p: Person, position: V3, rot = 0) => (
     <Workstation key={p.id} person={p} state={deskState(p.id, tasks)} away={away[p.id]} position={position} rotation={rot} selected={selectedId === p.id} onSelect={onSelect} />
   );
@@ -74,15 +100,81 @@ export default function Office3D({ people, tasks, selectedId, onSelect, away = {
       <Building />
       <Surroundings />
       <KadivRoom />
-      <KadepRoom />
-      <StaffRoom />
+      <RoomFloor size={[W / 2, ROOM_FRONT + D / 2]} position={[-W / 4, (ROOM_FRONT - D / 2) / 2]} color="#e6dccb" selected={room === "divisi"} onClick={() => onRoom("divisi")} />
+      {(kadeps.length ? kadeps : [null]).map((p, i) => {
+        const x = office * (i + 0.5);
+        return (
+          <group key={p?.id ?? "kosong"}>
+            <KadepRoom x={x} width={office} />
+            {p && seat(p, [x, 0, -5.6])}
+          </group>
+        );
+      })}
 
       {kadiv && seat(kadiv, [-6.5, 0, -5.6])}
-      {kadep && seat(kadep, [6.5, 0, -5.6])}
-      {staff.map((p, i) => seat(p, [STAFF_SEATS[i].x, 0, STAFF_SEATS[i].z], STAFF_SEATS[i].f === 1 ? 0 : Math.PI))}
+      {shown.map((r, i) => {
+        const x = -W / 2 + width * (i + 0.5);
+        const staff = people.filter((p) => p.department_id === r.id && p.role === "staff");
+        const { centers, seats } = clusters(x, width, staff.length);
+        return (
+          <group key={r.id}>
+            <RoomFloor size={[width, D / 2 - ROOM_FRONT]} position={[x, (ROOM_FRONT + D / 2) / 2]} color={ROOM_TINTS[i]} selected={room === r.id} onClick={() => onRoom(r.id)} />
+            {i > 0 && <Partition x={x - width / 2} />}
+            {centers.map((c) => (
+              <group key={`${c.x},${c.z}`}>
+                <Rug position={[c.x, c.z]} size={[3.7, 2.9]} color="#d2c4a8" />
+                <Block size={[3.3, 0.35, 0.05]} position={[c.x, 0.95, c.z]} color="#9dab90" round={0.02} />
+              </group>
+            ))}
+            <Plant position={[x - width / 2 + 0.6, 0, -1.4]} />
+            <FloorText text={`${r.name.toUpperCase()}${r.pct === null ? "" : ` · ${r.pct}%`}`} position={[x, Math.min(8.3, centers[centers.length - 1].z + 2.4)]} width={Math.min(width - 0.8, 5)} color="#4a453e" />
+            {staff.slice(0, seats.length).map((p, j) => seat(p, [seats[j].x, 0, seats[j].z], seats[j].f === 1 ? 0 : Math.PI))}
+          </group>
+        );
+      })}
 
       <OrbitControls target={[0, 0, 0.5]} maxPolarAngle={1.25} minDistance={8} maxDistance={40} enableDamping />
     </Canvas>
+  );
+}
+
+// Clickable floor of a room, tinted; blue while selected. Furniture does not block the click, people do.
+function RoomFloor({ size, position, color, selected, onClick }: { size: [number, number]; position: [number, number]; color: string; selected: boolean; onClick: () => void }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <mesh
+      rotation-x={-Math.PI / 2}
+      position={[position[0], 0.01, position[1]]}
+      receiveShadow
+      onClick={(e) => e.delta <= 4 && onClick()} // a longer move was a drag to turn the camera
+      onPointerOver={() => {
+        setHover(true);
+        document.body.style.cursor = "pointer";
+      }}
+      onPointerOut={() => {
+        setHover(false);
+        document.body.style.cursor = "";
+      }}
+    >
+      <planeGeometry args={size} />
+      <meshStandardMaterial color={selected ? "#8fb8f5" : color} transparent opacity={selected || hover ? 0.9 : 0.55} roughness={0.95} depthWrite={false} />
+    </mesh>
+  );
+}
+
+// Glass wall between two department rooms, open at the front as a passage.
+function Partition({ x }: { x: number }) {
+  const len = D / 2 - ROOM_FRONT - DOOR;
+  const z = ROOM_FRONT + len / 2;
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, WALL_H / 2, 0]}>
+        <boxGeometry args={[0.04, WALL_H, len]} />
+        <meshStandardMaterial color="#c4dadb" transparent opacity={0.3} depthWrite={false} />
+      </mesh>
+      {[0.03, WALL_H].map((y) => <Block key={y} size={[0.08, 0.06, len]} position={[0, y, 0]} color={C.ink} />)}
+      {[-len / 2, 0, len / 2].map((pz) => <Block key={pz} size={[0.08, WALL_H, 0.06]} position={[0, WALL_H / 2, pz]} color={C.ink} />)}
+    </group>
   );
 }
 
@@ -103,25 +195,22 @@ function Building() {
       <FloorTile size={[W / 2, roomDepth]} position={[-W / 4, roomZ]} color="#e6dccb" />
       <FloorTile size={[W / 2, roomDepth]} position={[W / 4, roomZ]} color="#dfe3da" />
 
-      {/* solid walls: back, sides, and the wall between the two offices */}
+      {/* solid walls: back, sides, and the wall between the kadiv and kadep rooms */}
       <Block size={[W + 0.24, WALL_H, 0.12]} position={[0, WALL_H / 2, -D / 2 - 0.06]} color={C.wall} edges />
       <Block size={[0.12, WALL_H, D]} position={[-W / 2 - 0.06, WALL_H / 2, 0]} color={C.wall} edges />
       <Block size={[0.12, WALL_H, D]} position={[W / 2 + 0.06, WALL_H / 2, 0]} color={C.wall} edges />
       <Block size={[0.12, WALL_H, roomDepth]} position={[0, WALL_H / 2, roomZ]} color={C.wall} edges />
 
-      {/* glass fronts with a door in each office */}
-      <GlassFront center={-W / 4} />
-      <GlassFront center={W / 4} />
+      {/* glass front with a door; the kadep rooms bring their own */}
+      <GlassFront center={-W / 4} width={W / 2} />
 
       <FloorText text="RUANG KADIV" position={[-6.5, -2.7]} width={4.5} />
-      <FloorText text={`RUANG KADEP · ${DEPARTMENT.toUpperCase()}`} position={[6.5, -2.7]} width={6} />
-      <FloorText text={`RUANG KERJA STAFF · ${DEPARTMENT.toUpperCase()}`} position={[0, 8.2]} width={8} />
     </group>
   );
 }
 
-function GlassFront({ center }: { center: number }) {
-  const half = W / 4;
+function GlassFront({ center, width }: { center: number; width: number }) {
+  const half = width / 2;
   const len = half - DOOR / 2; // glass on each side of the door
   return (
     <group position={[center, 0, ROOM_FRONT]}>
@@ -163,42 +252,19 @@ function KadivRoom() {
   );
 }
 
-function KadepRoom() {
+function KadepRoom({ x, width }: { x: number; width: number }) {
+  const side = width / 2;
   return (
     <group>
-      <Rug position={[6.5, -5.2]} size={[4.4, 3.4]} color="#b9c4b5" />
-      <Bookshelf position={[9.8, 0, -8.6]} />
-      <Whiteboard position={[4, 0, -8.85]} />
-      <GuestChair position={[6.5, 0, -4.1]} />
-      <Plant position={[12.3, 0, -8.3]} scale={1.2} />
-      <Plant position={[0.8, 0, -3]} scale={0.9} />
-    </group>
-  );
-}
-
-function StaffRoom() {
-  return (
-    <group>
-      {/* low divider down the middle of each desk cluster */}
-      {[-5.5, 5.5].map((x) => (
-        <group key={x}>
-          <Rug position={[x, 3.5]} size={[5, 4.4]} color="#d2c4a8" />
-          <Block size={[3.3, 0.35, 0.05]} position={[x, 0.95, 3.5]} color="#9dab90" round={0.02} />
-        </group>
-      ))}
-      {/* pantry along the right wall */}
-      <Block size={[1, 0.9, 3.2]} position={[12.4, 0.45, 1]} color={C.card} round={0.04} edges />
-      <Block size={[1.04, 0.06, 3.24]} position={[12.4, 0.93, 1]} color={C.balsa} />
-      <Block size={[0.4, 0.5, 0.4]} position={[12.4, 1.21, 0]} color={C.dark} round={0.05} />
-      <Cylinder radius={0.09} height={0.16} position={[12.3, 1.04, 1.4]} color={C.card} />
-      <Cylinder radius={0.09} height={0.16} position={[12.5, 1.04, 1.8]} color="#d5b49b" />
-      {/* lounge at the front-left */}
-      <Sofa position={[-10.5, 0, 7.6]} rotation={Math.PI} />
-      <Block size={[1.6, 0.35, 0.8]} position={[-10.5, 0.175, 6.3]} color={C.balsa} round={0.05} edges />
-      <Plant position={[-12.3, 0, -1.3]} scale={1.1} />
-      <Plant position={[12.3, 0, 8.3]} scale={1.2} />
-      <Plant position={[-0.6, 0, 3.5]} />
-      <Plant position={[12.3, 0, -1.3]} scale={0.9} />
+      <GlassFront center={x} width={width} />
+      {x - side > 0 && <Block size={[0.12, WALL_H, ROOM_FRONT + D / 2]} position={[x - side, WALL_H / 2, (ROOM_FRONT - D / 2) / 2]} color={C.wall} edges />}
+      <Rug position={[x, -5.2]} size={[Math.min(4.4, width - 1), 3.4]} color="#b9c4b5" />
+      <Bookshelf position={[x + side / 2, 0, -8.6]} />
+      {width > 8 && <Whiteboard position={[x - 2.5, 0, -8.85]} />}
+      <GuestChair position={[x, 0, -4.1]} />
+      <Plant position={[x + side - 0.7, 0, -8.3]} scale={1.2} />
+      <Plant position={[x - side + 0.8, 0, -3]} scale={0.9} />
+      <FloorText text="RUANG KADEP" position={[x, -2.7]} width={Math.min(4.5, width - 1)} />
     </group>
   );
 }
@@ -823,7 +889,7 @@ function FloorText({ text, position, width, y = 0.03, color = "#8a8170" }: {
   );
 }
 
-// Pale wood planks for the staff floor.
+// Pale wood planks for the department rooms.
 function usePlanks() {
   const { texture } = useCanvasTexture((ctx) => {
     const s = 256;

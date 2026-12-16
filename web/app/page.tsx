@@ -8,7 +8,7 @@ import { MyLeave, MyTasks, StaffHome } from "@/components/StaffViews";
 import { Login } from "@/components/Login";
 import { Logo } from "@/components/Logo";
 import { AccountMenu } from "@/components/AccountMenu";
-import type { Person, Role } from "@/lib/mock";
+import { leads, type Person, type Role } from "@/lib/mock";
 import { useStore } from "@/lib/store";
 import { type Profile, supabase } from "@/lib/supabase";
 
@@ -107,7 +107,7 @@ function App({ profile }: { profile: Profile }) {
   const viewer: Person = store.people.find((p) => p.id === profile.id) ?? profile;
   const menu = MENU[viewer.role];
   const props = { store, viewer, go: setView };
-  const place = viewer.role === "kadiv" ? "Seluruh divisi" : (store.departments.find((d) => d.id === viewer.department_id)?.name ?? "");
+  const place = viewer.role === "kadiv" ? "Seluruh divisi" : store.departments.filter((d) => d.id === viewer.department_id || leads(viewer, d.id)).map((d) => d.name).join(" & ");
 
   return (
     <div className="relative flex h-dvh flex-col overflow-hidden bg-linear-to-br from-sky-100 via-blue-50 to-blue-200 text-slate-900">

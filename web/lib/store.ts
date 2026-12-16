@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { TargetTask } from "./targets";
 import { type Absence, type AbsenceKind, type Checkpoint, type Target, type DaysOff, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
 import { supabase } from "./supabase";
 
 export type DailyEntry = { task: number; note: string; progress: number; status: TaskStatus };
 export type RecapDays = 7 | 30 | 90;
-export type Department = { id: number; name: string };
+export type Department = { id: number; name: string; acting_head: string | null };
 // A link (url) or an uploaded file (file_path in the "lampiran" bucket), never both.
 export type TaskLink = { id: number; task_id: number; title: string; url: string | null; file_path: string | null; size: number | null; added_by: string; created_at: string };
 export const MAX_FILE = 10 * 1024 * 1024;
@@ -22,7 +23,7 @@ export function normalize(e: DailyEntry): DailyEntry {
   return e;
 }
 
-type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; targets: Target[]; checkpoints: Checkpoint[]; comments: UpdateComment[] };
+type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; targets: Target[]; targetTasks: TargetTask[]; checkpoints: Checkpoint[]; comments: UpdateComment[] };
 const NO_DAYS_OFF: DaysOff = { holidays: [], absences: [] };
 type PgError = { message: string; code?: string } | null;
 
@@ -48,27 +49,29 @@ export function useStore() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints, comments] = await Promise.all([
+    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, targetTasks, checkpoints, comments] = await Promise.all([
       supabase.rpc("directory"),
       supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, target_id"),
       // shortcut: the API returns at most 1000 rows, so newest first; page through them once the team passes that
       supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted").order("date", { ascending: false }),
       supabase.from("daily_reports").select("id, staff_id, date, note"),
-      supabase.from("departments").select("id, name").order("id"),
+      supabase.from("departments").select("id, name, acting_head").order("id"),
       supabase.from("activity_logs").select("id, actor, subject, action, object_id, detail, created_at").order("created_at", { ascending: false }).limit(300),
       supabase.from("ai_jobs").select("id, target, period_start, period_end, status, result, error, created_at").eq("kind", "rekap_anggota").order("created_at", { ascending: false }).limit(100),
       supabase.from("task_links").select("id, task_id, title, url, file_path, size, added_by, created_at").order("created_at"),
       supabase.from("holidays").select("date, name").order("date"),
       supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }),
       supabase.from("targets").select("id, title, period, start_date, end_date, department_id, created_by").order("end_date"),
+      supabase.rpc("target_tasks"),
       supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by").order("due"),
       supabase.from("update_comments").select("id, update_id, author, body, created_at").order("id"),
     ]);
-    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, checkpoints, comments].find((r) => r.error)?.error;
+    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, targetTasks, checkpoints, comments].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
     setError("");
     setData({
-      people: dir.data as Person[],
+      people: (dir.data as Person[]).map((p) =>
+        p.role === "kadep" ? { ...p, heads: [p.department_id!, ...(departments.data as Department[]).filter((d) => d.acting_head === p.id && d.id !== p.department_id).map((d) => d.id)] } : p),
       tasks: tasks.data!.map(({ created_by, target_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, target: target_id }) as Task),
       updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted }) as TaskUpdate),
       reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note })),
@@ -78,6 +81,7 @@ export function useStore() {
       links: links.data as TaskLink[],
       off: { holidays: holidays.data as Holiday[], absences: absences.data as Absence[] },
       targets: targets.data as Target[],
+      targetTasks: (targetTasks.data as (Omit<TargetTask, "due"> & { due: string | null })[]).map((t) => ({ ...t, due: t.due ?? NO_DUE })),
       checkpoints: checkpoints.data as Checkpoint[],
       comments: comments.data as UpdateComment[],
     });
@@ -110,11 +114,13 @@ export function useStore() {
     links: data?.links ?? [],
     off: data?.off ?? NO_DAYS_OFF,
     targets: data?.targets ?? [],
+    // Sub tasks of every visible target, also those of colleagues (title, name, progress and dates only).
+    targetTasks: data?.targetTasks ?? [],
     checkpoints: data?.checkpoints ?? [],
     comments: data?.comments ?? [],
     reload: load,
     // Task plus its optional target and first checkpoints (a task with checkpoints gets its progress from them).
-    addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "target">, checkpoints: { title: string; due: string }[] = []) => {
+    addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "target"> & { start_date: string }, checkpoints: { title: string; due: string }[] = []) => {
       const { target, ...rest } = t;
       const { data, error } = await supabase.from("tasks").insert({ ...rest, target_id: target }).select("id").single();
       if (error) return friendly(error);
@@ -138,7 +144,7 @@ export function useStore() {
       return { error: null, id: data.id };
     },
     // RLS lets only the kadiv, or the kadep of the assignee's department, change it.
-    setDue: (id: number, due: string) => run(supabase.from("tasks").update({ due }).eq("id", id)),
+    setSchedule: (id: number, start_date: string, due: string) => run(supabase.from("tasks").update({ start_date, due }).eq("id", id)),
     // Today's progress on one task (saving again replaces today's).
     saveUpdate: async (entry: DailyEntry) => {
       const e = normalize(entry);
@@ -178,6 +184,10 @@ export function useStore() {
     // Only the leader who may assign that person (checked in the database).
     decideAbsence: (id: number, approve: boolean) => run(supabase.rpc("decide_absence", { absence_id: id, approve })),
     addDepartment: (name: string) => run(supabase.from("departments").insert({ name })),
+    // Kadiv only: who leads a department that has no kadep of its own (null = the kadiv directly).
+    setActingHead: (id: number, acting_head: string | null) => run(supabase.from("departments").update({ acting_head }).eq("id", id)),
+    // Kadiv anywhere, a kadep between the departments they lead; checked in the database.
+    setDepartment: (id: string, department_id: number) => run(supabase.from("profiles").update({ department_id }).eq("id", id)),
     setActive: (id: string, active: boolean) => run(supabase.from("profiles").update({ active }).eq("id", id)),
     addMember: async (m: NewMember) => after(await api("/api/members", m)),
     setLook: async (look: string) => run(supabase.rpc("set_my_look", { new_look: look })),
