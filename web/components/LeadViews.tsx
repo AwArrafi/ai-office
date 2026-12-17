@@ -4,11 +4,12 @@
 import { Fragment, useState } from "react";
 import type { View } from "@/app/page";
 import { leads, ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
-import { kpi } from "@/lib/kpi";
+import { daysBetween, kpi } from "@/lib/kpi";
 import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
 import { AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody } from "./ui";
 import { TaskLinks } from "./TaskLinks";
+import { PlansPanel } from "./Plans";
 import { CheckpointChip, Checkpoints, TargetSelect, TargetsPanel } from "./Targets";
 import { Comments } from "./Comments";
 import { WorkRecap } from "./WorkRecap";
@@ -45,14 +46,20 @@ export function LeadHome({ store, viewer, go }: Props) {
       </PageHeader>
       <div className="mb-4 empty:hidden"><AbsenceRequests store={store} viewer={viewer} /></div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label="Anggota" value={team.length} hint={<Chip>{staff.length} staff{leads ? ` · ${leads} kadep` : ""}</Chip>} />
         <Stat label="Tugas aktif" value={open.length} hint={<Chip tone="gray">{open.filter((t) => t.status === "Dikerjakan").length} sedang dikerjakan</Chip>} />
         <Stat
           label="Lewat tenggat"
           value={late.length}
           tone={late.length ? "red" : "default"}
-          hint={stuck.length ? <Chip tone="amber">{stuck.length} terkendala</Chip> : <Chip tone="green">Tidak ada kendala</Chip>}
+          hint={late.length ? <Chip tone="red">Terlama {Math.max(...late.map((t) => daysBetween(t.due, today)))} hari</Chip> : <Chip tone="green">Semua sesuai jadwal</Chip>}
+        />
+        <Stat
+          label="Terkendala"
+          value={stuck.length}
+          tone={stuck.length ? "amber" : "default"}
+          hint={stuck.length ? <Chip tone="amber">{new Set(stuck.map((t) => t.assignee)).size} orang</Chip> : <Chip tone="green">Tidak ada kendala</Chip>}
         />
         <Stat
           label="Update hari ini"
@@ -60,7 +67,9 @@ export function LeadHome({ store, viewer, go }: Props) {
           tone={quiet ? "amber" : "default"}
           hint={quiet ? <Chip tone="amber">{quiet} tugas sepi update ≥{QUIET_LIMIT} hari kerja</Chip> : <Chip tone="green">Semua tugas aktif bergerak</Chip>}
         />
+      </div>
 
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <TeamProgress store={store} ids={ids} className="sm:col-span-2 lg:col-span-3" />
 
         <Card className="p-5">
@@ -204,7 +213,8 @@ export function TeamTasks({ store, viewer }: Props) {
   const [status, setStatus] = useState<TaskStatus | "open" | "all">("open");
   const [showForm, setShowForm] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
-  const [view, setView] = useState<"tasks" | "targets">("tasks");
+  const [view, setView] = useState<"plans" | "tasks" | "targets">("tasks");
+  const started = new Set(store.tasks.map((t) => t.plan));
   const shown = store.tasks
     .filter((t) => ids.has(t.assignee))
     .filter((t) => who === "all" || t.assignee === who)
@@ -215,12 +225,12 @@ export function TeamTasks({ store, viewer }: Props) {
     <>
       <PageHeader title="Tugas Tim" desc="Yang dipantau tenggat; update progres dari anggota jadi riwayat pengerjaan. Klik baris untuk riwayat & ubah jadwal.">
         <div className="flex flex-wrap items-center gap-3">
-          <Tabs value={view} onChange={setView} items={[["tasks", "Tugas"], ["targets", `Tugas inti (${store.targets.length})`]]} />
+          <Tabs value={view} onChange={setView} items={[["plans", `Rencana RKA (${store.plans.filter((p) => !started.has(p.id)).length})`], ["tasks", "Tugas"], ["targets", `Tugas inti (${store.targets.length})`]]} />
           {view === "tasks" && <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas baru"}</button>}
         </div>
       </PageHeader>
 
-      {view === "targets" ? <TargetsPanel store={store} viewer={viewer} /> : <>
+      {view === "plans" ? <PlansPanel store={store} viewer={viewer} team={team} /> : view === "targets" ? <TargetsPanel store={store} viewer={viewer} /> : <>
       {showForm && <NewTask store={store} team={team} onDone={() => setShowForm(false)} />}
 
       <div className="mb-3 grid gap-2 sm:grid-cols-[220px_200px]">
@@ -278,7 +288,7 @@ export function TeamTasks({ store, viewer }: Props) {
                             <ScheduleEditor store={store} id={t.id} start={t.created} due={t.due} />
                             <label className="block text-xs font-medium text-slate-700">
                               Tugas inti
-                              <div className="mt-1"><TargetSelect store={store} value={t.target} onChange={(v) => store.setTaskTarget(t.id, v)} /></div>
+                              <div className="mt-1"><TargetSelect store={store} dept={store.people.find((p) => p.id === t.assignee)?.department_id ?? null} value={t.target} onChange={(v) => store.setTaskTarget(t.id, v)} /></div>
                             </label>
                           </div>
                           <div className="grid gap-4 md:grid-cols-2">
@@ -351,6 +361,7 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
   const [steps, setSteps] = useState<{ title: string; due: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const deptOf = (id: string) => team.find((p) => p.id === id)?.department_id ?? null;
   if (team.length === 0) return <Empty>Belum ada anggota untuk diberi tugas.</Empty>;
   return (
     <Card className="mb-5 p-4">
@@ -372,7 +383,10 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
         </label>
         <label className="text-xs text-slate-600">
           Untuk
-          <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={`${selectCls} mt-1`}>
+          <select value={assignee} onChange={(e) => {
+            if (deptOf(e.target.value) !== deptOf(assignee)) setTarget(null);
+            setAssignee(e.target.value);
+          }} className={`${selectCls} mt-1`}>
             {team.map((p) => <option key={p.id} value={p.id}>{p.name} · {ROLE_LABEL[p.role]}</option>)}
           </select>
         </label>
@@ -391,7 +405,7 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
         </label>
         <label className="text-xs text-slate-600 sm:col-span-2">
           Tugas inti <span className="text-slate-600">(opsional; tugas ini jadi sub tugasnya)</span>
-          <div className="mt-1"><TargetSelect store={store} value={target} onChange={setTarget} /></div>
+          <div className="mt-1"><TargetSelect store={store} dept={deptOf(assignee)} value={target} onChange={setTarget} /></div>
         </label>
         <div className="space-y-2 text-xs text-slate-600 sm:col-span-2 lg:col-span-5">
           <div>Checkpoint <span className="text-slate-600">(opsional; kalau diisi, progres dihitung dari checkpoint yang dicentang)</span></div>
@@ -404,6 +418,7 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           ))}
           <button type="button" className={`${btnGhostCls} text-xs`} onClick={() => setSteps([...steps, { title: "", due }])}>+ Checkpoint</button>
         </div>
+        <p className="text-xs text-slate-600 sm:col-span-2 lg:col-span-5">Belum tahu siapa yang mengerjakan atau kapan mulainya? Simpan di tab <b className="font-semibold">Rencana RKA</b> dulu, supaya tidak terhitung telat.</p>
         {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2 lg:col-span-5">{error}</p>}
       </form>
     </Card>
@@ -448,6 +463,7 @@ export function TeamReports({ store, viewer }: Props) {
                 <div className="mt-3 flex flex-wrap justify-center gap-1">
                   {reported.has(p.id) ? <Chip tone="green">Update {date === today ? "hari ini" : fmtDate(date)}</Chip> : <Chip tone="gray">{last ? `Update terakhir ${fmtDate(last)}` : "Belum ada update"}</Chip>}
                   {off && off !== "Akhir pekan" && <Chip tone="gray">{off}</Chip>}
+                  {k.overdue > 0 && <Chip tone="red">{k.overdue} lewat tenggat</Chip>}
                 </div>
                 <div className="mt-4 grid grid-cols-3 border-t border-slate-900/10 pt-3 text-xs text-slate-700">
                   <div><div className="text-lg font-bold tabular-nums text-blue-950">{k.active}</div>aktif</div>
@@ -615,6 +631,7 @@ function KpiView({ store, person }: { store: Store; person: Person }) {
       <div className="w-fit"><Tabs value={days} onChange={setDays} items={[["30", "30 hari"], ["90", "90 hari"]]} /></div>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
         <Stat label="Tugas selesai" value={k.done} tone="green" />
+        <Stat label="Lewat tenggat sekarang" value={k.overdue} tone={k.overdue ? "red" : "default"} hint="belum selesai, tenggat sudah lewat" />
         <Stat label="Selesai tepat waktu" value={pctOr(k.onTime)} hint="dari tugas selesai yang punya tenggat" />
         <Stat label="Rata-rata telat" value={k.avgLate === null ? "–" : `${k.avgLate} hari`} tone={k.avgLate ? "amber" : "default"} hint="untuk tugas yang lewat tenggat" />
         <Stat label="Jumlah update" value={k.updates} hint="info saja, bukan kewajiban harian" />
@@ -661,7 +678,7 @@ function RecapPanel({ store, person }: { store: Store; person: Person }) {
   );
 }
 
-const SECTION_TONE: Record<string, string> = { Selesai: "text-emerald-800", Berjalan: "text-blue-800", Kendala: "text-amber-800", "Tidak lapor": "text-red-800", "Izin/libur": "text-slate-700" };
+const SECTION_TONE: Record<string, string> = { Selesai: "text-emerald-800", Berjalan: "text-blue-800", Kendala: "text-amber-800", "Lewat tenggat": "text-red-700", "Tidak lapor": "text-red-800", "Izin/libur": "text-slate-700" };
 
 // The recap in sections; dates (from data) are shown as dates. Falls back to the raw text if the AI ignored the format.
 function RecapText({ text }: { text: string }) {
@@ -675,8 +692,8 @@ function RecapText({ text }: { text: string }) {
           {s.items.length === 0 ? (
             <p className="text-sm text-slate-600">Tidak ada</p>
           ) : (
-            <ul className="list-disc space-y-0.5 pl-5 text-sm text-slate-800">
-              {s.items.map((it, i) => <li key={i}>{it.replace(/^\d{4}-\d{2}-\d{2}/, (d) => fmtDate(d))}</li>)}
+            <ul className={`list-disc space-y-0.5 pl-5 text-sm ${s.title === "Lewat tenggat" ? "text-red-700" : "text-slate-800"}`}>
+              {s.items.map((it, i) => <li key={i}>{it.replace(/\d{4}-\d{2}-\d{2}/g, (d) => fmtDate(d))}</li>)}
             </ul>
           )}
         </div>
@@ -966,6 +983,8 @@ const ACTION: Record<string, (e: LogEntry, who: string, title: string) => LogRow
   checkpoint_dibatalkan: (e, _w, title) => ["amber", "Batal centang", title, String(e.detail.judul)],
   komentar_ditambah: (e, _w, title) => ["blue", "Komentar", title, String(e.detail.judul)],
   komentar_dihapus: (e, _w, title) => ["red", "Hapus komentar", title, String(e.detail.judul)],
+  rencana_dibuat: (e) => ["green", "Rencana baru", String(e.detail.judul)],
+  rencana_dihapus: (e) => ["red", "Hapus rencana", String(e.detail.judul)],
   target_dibuat: (e) => ["green", "Tugas inti baru", String(e.detail.judul)],
   target_dihapus: (e) => ["red", "Hapus tugas inti", String(e.detail.judul)],
   laporan_dikirim: () => ["blue", "Kirim update", "Update progres"],

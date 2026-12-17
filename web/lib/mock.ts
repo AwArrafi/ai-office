@@ -15,6 +15,7 @@ export type Task = {
   progress: number;
   side: boolean; // added by the member themself, not assigned
   target: number | null;
+  plan: number | null; // the RKA plan it was started from
 };
 // Target → Task → Checkpoint (PRD §12.3); shown as "Tugas inti" → sub tugas (§12.15). department null = whole division.
 export type Target = { id: number; title: string; period: "tahun" | "bulan"; start_date: string; end_date: string; department_id: number | null; created_by: string };

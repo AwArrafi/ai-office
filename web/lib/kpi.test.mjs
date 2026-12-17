@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kpi } from "./kpi.ts";
+import { kpi, lateTasks } from "./kpi.ts";
 import { quietDays } from "./mock.ts";
 
 // 2026-12-07 is a Monday. Period Mon 7 – Fri 11 Dec, "today" = Mon 14 Dec.
@@ -64,4 +64,13 @@ test("checkpoints on time: ticked by their date; open past-due ones are missed; 
   const k = kpi("a", [t(1, "2026-12-07", "2026-12-31")], [], "2026-12-07", "2026-12-14", checkpoints);
   assert.equal(k.checkpointOnTime, 33);
   assert.equal(kpi("a", [t(1, "2026-12-07", "2026-12-31")], [], "2026-12-07", "2026-12-14").checkpointOnTime, null);
+});
+
+test("late tasks: open past the deadline, or finished late in the period", () => {
+  const tasks = [t(1, "2026-12-01", "2026-12-10"), t(2, "2026-12-01", "2026-12-05", "Selesai"), t(3, "2026-12-01", "2026-12-14"), t(4, "2026-12-01", "2026-12-12", "Selesai")];
+  const ups = [{ ...u(2, "2026-12-08"), status: "Selesai" }, { ...u(4, "2026-12-12"), status: "Selesai" }];
+  const late = (from) => lateTasks(tasks, ups, from, "2026-12-14").map((x) => [x.due, x.done, x.days]);
+  assert.deepEqual(late("2026-12-07"), [["2026-12-10", undefined, 4], ["2026-12-05", "2026-12-08", 3]]);
+  assert.deepEqual(late("2026-12-09"), [["2026-12-10", undefined, 4]]);
+  assert.equal(kpi("a", tasks, ups, "2026-12-07", "2026-12-14").overdue, 1);
 });

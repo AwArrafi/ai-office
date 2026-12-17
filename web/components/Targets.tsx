@@ -104,11 +104,14 @@ export function CheckpointChip({ store, task }: { store: Store; task: number }) 
 }
 
 // Optional "tugas inti" (table: targets) of a task; saving happens on change (leaders only).
-export function TargetSelect({ store, value, onChange, id }: { store: Store; value: number | null; onChange: (v: number | null) => void; id?: string }) {
+// Only the tugas inti of that department plus the division-wide ones; a value set earlier stays visible.
+export function TargetSelect({ store, dept, value, onChange, id }: { store: Store; dept: number | null; value: number | null; onChange: (v: number | null) => void; id?: string }) {
   return (
     <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} className={selectCls} aria-label="Tugas inti">
       <option value="">Tanpa tugas inti</option>
-      {store.targets.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+      {store.targets
+        .filter((t) => t.department_id === null || t.department_id === dept || t.id === value)
+        .map((t) => <option key={t.id} value={t.id}>{t.title}{t.department_id === null && " (seluruh divisi)"}</option>)}
     </select>
   );
 }

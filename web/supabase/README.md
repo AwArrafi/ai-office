@@ -18,11 +18,12 @@ Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Of
   - `20261216010000_log_start_date.sql`: perubahan tanggal mulai tugas ikut tercatat di log (`mulai_diubah`).
   - `20261216020000_department_rooms.sql`: fungsi `target_tasks()` (sub tugas dari tugas inti, terbuka untuk satu departemen) dan log pindah departemen (`anggota_dipindah`). **Wajib dijalankan**, aplikasi memanggil fungsi ini saat memuat data.
   - `20261216030000_acting_head.sql`: Kadep sementara (`departments.acting_head`, fungsi `app.leads`), dan nama departemen terbuka untuk semua anggota. **Wajib dijalankan**, aplikasi membaca kolom ini saat memuat data.
+  - `20261216040000_plans.sql`: rencana RKA (`plans`, `tasks.plan_id`) dan `target_tasks()` versi baru. **Wajib dijalankan**, aplikasi membacanya saat memuat data.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)
 
-Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 198 cek lulus.
+Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 216 cek lulus.
 
 - **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemen yang dia pimpin (miliknya, plus yang dia pegang sementara). Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
 - **Staff** hanya melihat miliknya sendiri. Dia hanya bisa membuat tugas sampingan untuk dirinya sendiri (mulai hari ini, tanpa tenggat); dia tidak bisa mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.

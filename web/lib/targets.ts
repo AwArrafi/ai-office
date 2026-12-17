@@ -2,7 +2,7 @@
 import type { Target, TaskStatus } from "./mock.ts";
 
 // title and assignee are null when the sub task belongs to another department (the database hides them).
-export type TargetTask = { id: number; target_id: number; title: string | null; assignee: string | null; status: TaskStatus; progress: number; start_date: string; due: string };
+export type TargetTask = { id: number; target_id: number | null; plan_id: number | null; title: string | null; assignee: string | null; status: TaskStatus; progress: number; start_date: string; due: string };
 // A department id, or the division-wide targets.
 export type Room = number | "divisi";
 

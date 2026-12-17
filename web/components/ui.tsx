@@ -30,7 +30,7 @@ const PILL: Record<TaskStatus, string> = {
 };
 
 export function StatusPill({ status }: { status: TaskStatus }) {
-  return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ring-slate-200 ${PILL[status]}`}>{status}</span>;
+  return <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ring-slate-200 ${PILL[status]}`}>{status}</span>;
 }
 
 export function Progress({ value }: { value: number }) {
@@ -61,15 +61,15 @@ export function LongText({ text }: { text: string }) {
 export const fmtDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 
 export function Due({ due, done }: { due: string; done: boolean }) {
-  if (due === NO_DUE) return <span className="text-xs text-slate-700">Tanpa tenggat</span>;
+  if (due === NO_DUE) return <span className="whitespace-nowrap text-xs text-slate-700">Tanpa tenggat</span>;
   const days = Math.round((Date.parse(due) - Date.parse(today)) / DAY);
-  if (done) return <span className="text-xs text-slate-700">Tenggat {fmtDate(due)}</span>;
+  if (done) return <span className="whitespace-nowrap text-xs text-slate-700">Tenggat {fmtDate(due)}</span>;
   const [text, cls] =
     days < 0 ? [`Terlambat ${-days} hari`, "text-red-600 font-medium"]
     : days === 0 ? ["Tenggat hari ini", "text-amber-700 font-medium"]
     : days === 1 ? ["Tenggat besok", "text-amber-700"]
     : [`${days} hari lagi`, "text-slate-600"];
-  return <span className={`text-xs ${cls}`} title={fmtDate(due)}>{text}</span>;
+  return <span className={`whitespace-nowrap text-xs ${cls}`} title={fmtDate(due)}>{text}</span>;
 }
 
 const AVATAR_BG: Record<Person["role"], string> = { kadiv: "#c7d5ee", kadep: "#cfe6f7", staff: "#d3eff1" };

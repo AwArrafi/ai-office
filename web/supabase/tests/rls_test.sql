@@ -359,6 +359,46 @@ reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from tasks where id = 2') = 0, 'access ends when the acting head is removed');
 
+-- ------------------------------------------------ RKA plans (PRD §12.15)
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected($$insert into plans (title, department_id, plan_start, plan_end) values ('Server', 1, '2026-01-01', '2026-03-31'), ('Laptop', 1, null, null)$$) = 2, 'kadep adds plans without assignee or deadline');
+select t.refused($$insert into plans (title, department_id) values ('X', 2)$$, 'kadep adds a plan to department B');
+select t.refused($$insert into plans (title, department_id, plan_start, plan_end) values ('X', 1, '2026-03-01', '2026-01-01')$$, 'plan ending before it starts');
+select t.refused($$insert into plans (title, department_id, plan_start) values ('X', 1, '2026-03-01')$$, 'plan with half a schedule');
+select id as plan from plans where title = 'Server' \gset
+insert into targets (title, period, start_date, end_date, department_id) values ('Pengadaan', 'tahun', '2026-01-01', '2026-12-31', 1);
+insert into plans (title, department_id, target_id) select 'Kabel', 1, id from targets where title = 'Pengadaan';
+select t.ok((select count(*) = 1 and bool_and(title = 'Kabel' and progress = 0) from target_tasks() where planned), 'an unstarted plan counts as a 0% sub task of its target');
+select t.ok(t.affected(format($$insert into tasks (title, assignee, start_date, due, plan_id) values ('Server', '00000000-0000-0000-0000-0000000000a1', app.today(), app.today() + 60, %1$s), ('Server', '00000000-0000-0000-0000-0000000000a2', app.today(), app.today() + 60, %1$s)$$, :plan)) = 2, 'kadep starts a plan for two people');
+select t.ok(t.n(format('select * from target_tasks() where plan_id = %s and not planned', :plan)) = 2, 'the started tasks show up under the plan');
+
+\set who :staffA2
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from plans') = 3, 'staff reads the plans of their department');
+select t.refused($$insert into plans (title, department_id) values ('X', 1)$$, 'staff adds a plan');
+select t.ok(t.affected('delete from plans') = 0, 'staff cannot remove plans');
+select t.refused(format($$insert into tasks (title, assignee, plan_id) values ('X', auth.uid(), %s)$$, :plan), 'staff starts a plan as a side task');
+select t.ok(t.affected($$insert into tasks (title, assignee) values ('Sampingan biasa', auth.uid())$$) = 1, 'ordinary side tasks still work');
+
+\set who :kadepB
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from plans') = 0 and t.affected('delete from plans') = 0, 'kadep B cannot see or remove department A plans');
+select t.refused(format($$insert into tasks (title, assignee, due, plan_id) values ('X', '00000000-0000-0000-0000-0000000000b1', app.today() + 1, %s)$$, :plan), 'kadep B starts a department A plan');
+
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected(format('delete from plans where id = %s', :plan)) = 1, 'kadep removes a plan');
+select t.ok(t.n($$select * from tasks where title = 'Server' and plan_id is null$$) = 2, 'its started tasks stay');
+reset role;
+select t.ok(t.n($$select * from activity_logs where action = 'rencana_dibuat'$$) = 3 and t.n($$select * from activity_logs where action = 'rencana_dihapus'$$) = 1, 'adding and removing plans is logged');
+-- Leave nothing behind for the sub task counts below.
+delete from tasks where title in ('Server', 'Sampingan biasa'); delete from plans; delete from targets where title = 'Pengadaan';
+
 -- ------------------------------------------------ anonymous visitor
 reset role; set request.jwt.claim.sub = '';
 set role anon;
@@ -366,5 +406,6 @@ select t.refused('select * from tasks', 'anonymous visitor reads tasks');
 select t.refused('select * from profiles', 'anonymous visitor reads people');
 select t.refused('select * from public.directory()', 'anonymous visitor reads the directory');
 select t.refused('select * from public.target_tasks()', 'anonymous visitor reads sub tasks');
+select t.refused('select * from plans', 'anonymous visitor reads plans');
 reset role;
 \echo 'ALL RLS TESTS PASSED'

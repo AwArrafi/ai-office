@@ -1,7 +1,8 @@
 // A leader asks the AI for a recap of one member over the last 7, 30 or 90 days. RLS decides whose data the caller may use.
 import { RECAP_PROMPT, jakartaToday, runJob } from "@/lib/ai";
 import { caller, fail } from "@/lib/server";
-import { type Absence, type Holiday, dayOff } from "@/lib/mock";
+import { lateTasks } from "@/lib/kpi";
+import { type Absence, type Holiday, NO_DUE, type TaskStatus, type TaskUpdate, dayOff } from "@/lib/mock";
 
 const shift = (date: string, days: number) => {
   const d = new Date(`${date}T00:00:00Z`);
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   const job = await c.db.from("ai_jobs").insert({ kind: "rekap_anggota", target: b.target, period_start: start, period_end: end }).select("id").single();
   if (job.error) return fail(403, "Kamu tidak boleh merekap anggota ini.");
 
-  const { data: tasks } = await c.db.from("tasks").select("id, title, start_date, status").eq("assignee", b.target);
+  const { data: tasks } = await c.db.from("tasks").select("id, title, due, status").eq("assignee", b.target);
   const byId = new Map((tasks ?? []).map((t) => [t.id, t]));
   const { data: updates } = await c.db
     .from("task_updates")
@@ -49,9 +50,15 @@ export async function POST(req: Request) {
     "Catatan progres harian:",
     lines.length ? lines.join("\n") : "- (tidak ada catatan pada periode ini)",
   ].join("\n");
-  // Appended from data, so the model can neither drop nor invent a day off.
+  const late = lateTasks(
+    (tasks ?? []).map((t) => ({ id: t.id as number, title: t.title as string, due: (t.due as string | null) ?? NO_DUE, status: t.status as TaskStatus })),
+    (updates ?? []).map((u) => ({ ...u, task: u.task_id }) as unknown as TaskUpdate),
+    start,
+    end,
+  ).map((t) => `${t.title} — tenggat ${t.due}, ${t.done ? `selesai ${t.done}, telat` : "belum selesai, sudah lewat"} ${t.days} hari`);
+  // Appended from data, so the model can neither drop nor invent a missed deadline or a day off.
   const list = (xs: string[]) => (xs.length ? xs.map((d) => `- ${d}`).join("\n") : "- Tidak ada");
-  const absent = `\nIzin/libur:\n${list(away)}`;
+  const absent = `\nLewat tenggat:\n${list(late)}\nIzin/libur:\n${list(away)}`;
 
   const { data: people } = await c.db.rpc("directory");
   const out = await runJob(job.data.id, RECAP_PROMPT, data, (people ?? []).map((p: { name: string }) => p.name), absent);

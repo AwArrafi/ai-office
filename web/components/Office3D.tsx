@@ -8,7 +8,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasTexture, type Group, type Mesh, RepeatWrapping, SRGBColorSpace } from "three";
 import { lookOf } from "@/lib/look";
 import { type DeskState, type Person, type Task, deskState } from "@/lib/mock";
+import { inYear, type PlanRow } from "@/lib/plans";
 import type { Room } from "@/lib/targets";
+import { STATE_HEX } from "./Roadmap";
 
 type V3 = [number, number, number];
 
@@ -68,9 +70,12 @@ type Props = {
   rooms: { id: number; name: string; pct: number | null }[]; // one per department; pct null = no tugas inti, or not visible
   room: Room | null;
   onRoom: (room: Room) => void;
+  year: number;
+  plans: PlanRow[]; // drawn on the wall board
+  onBoard: () => void;
 };
 
-export default function Office3D({ people, tasks, selectedId, onSelect, away = {}, rooms, room, onRoom }: Props) {
+export default function Office3D({ people, tasks, selectedId, onSelect, away = {}, rooms, room, onRoom, year, plans, onBoard }: Props) {
   const kadiv = people.find((p) => p.role === "kadiv");
   // Kadeps share the back right; one room each. A kadep may lead several departments, so they do not sit in one of them.
   const kadeps = people.filter((p) => p.role === "kadep").slice(0, MAX_KADEPS);
@@ -99,6 +104,7 @@ export default function Office3D({ people, tasks, selectedId, onSelect, away = {
 
       <Building />
       <Surroundings />
+      <RoadmapBoard year={year} plans={plans} onClick={onBoard} />
       <KadivRoom />
       <RoomFloor size={[W / 2, ROOM_FRONT + D / 2]} position={[-W / 4, (ROOM_FRONT - D / 2) / 2]} color="#e6dccb" selected={room === "divisi"} onClick={() => onRoom("divisi")} />
       {(kadeps.length ? kadeps : [null]).map((p, i) => {
@@ -159,6 +165,91 @@ function RoomFloor({ size, position, color, selected, onClick }: { size: [number
       <planeGeometry args={size} />
       <meshStandardMaterial color={selected ? "#8fb8f5" : color} transparent opacity={selected || hover ? 0.9 : 0.55} roughness={0.95} depthWrite={false} />
     </mesh>
+  );
+}
+
+// Big board on the back wall: the year's RKA at a glance; a click opens the full roadmap.
+function RoadmapBoard({ year, plans, onClick }: { year: number; plans: PlanRow[]; onClick: () => void }) {
+  const [hover, setHover] = useState(false);
+  const { texture, aspect } = useCanvasTexture(
+    (ctx) => {
+      const w = 1600, h = 520, x0 = 430, span = w - x0 - 40, top = 130;
+      if (ctx.canvas.width !== w) return [w, h];
+      const cut = (text: string, max: number) => {
+        let t = text;
+        while (ctx.measureText(t).width > max && t.length > 1) t = t.slice(0, -1);
+        return t === text ? t : `${t.trimEnd()}…`;
+      };
+      ctx.fillStyle = "#fbfaf6";
+      ctx.fillRect(0, 0, w, h);
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#1e3a5f";
+      ctx.font = `700 46px ${FONT}`;
+      ctx.fillText(`ROADMAP RKA ${year}`, 40, 50);
+      ctx.font = `500 26px ${FONT}`;
+      ctx.fillStyle = "#64748b";
+      ctx.textAlign = "right";
+      ctx.fillText("klik untuk buka", w - 40, 50);
+      ctx.textAlign = "left";
+      ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"].forEach((m, i) => {
+        const x = x0 + (span / 12) * i;
+        ctx.fillStyle = "#64748b";
+        ctx.fillText(m, x + 8, 102);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(x, top - 8, 2, h - top);
+      });
+      // shortcut: the board fits 7 plans; the dialog behind it lists them all.
+      plans.slice(0, 7).forEach((r, i) => {
+        const y = top + i * 54;
+        ctx.fillStyle = "#1e293b";
+        ctx.font = `600 27px ${FONT}`;
+        ctx.fillText(cut(r.plan.title, x0 - 70), 40, y + 22);
+        const rka = inYear(r.plan.plan_start, r.plan.plan_end, year);
+        const real = inYear(r.start, r.due, year);
+        if (rka) {
+          ctx.fillStyle = "#cbd5e1";
+          ctx.fillRect(x0 + rka.left * span, y + 2, rka.width * span, 9);
+        }
+        if (real) {
+          ctx.fillStyle = `${STATE_HEX[r.state]}44`;
+          ctx.fillRect(x0 + real.left * span, y + 15, real.width * span, 22);
+          ctx.fillStyle = STATE_HEX[r.state];
+          ctx.fillRect(x0 + real.left * span, y + 15, (real.width * span * r.progress) / 100, 22);
+        }
+      });
+      if (!plans.length) {
+        ctx.fillStyle = "#64748b";
+        ctx.font = `500 34px ${FONT}`;
+        ctx.fillText("Belum ada rencana RKA tahun ini", x0, h / 2);
+      }
+      return [w, h];
+    },
+    [year, JSON.stringify(plans)],
+  );
+  const bw = 10, bh = bw / aspect, y = WALL_H + 0.35 + bh / 2, z = -D / 2 - 0.06;
+  return (
+    <group
+      onClick={(e) => {
+        e.stopPropagation();
+        if (e.delta <= 4) onClick();
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHover(true);
+        document.body.style.cursor = "pointer";
+      }}
+      onPointerOut={() => {
+        setHover(false);
+        document.body.style.cursor = "";
+      }}
+    >
+      {[-1, 1].map((s) => <Block key={s} size={[0.14, bh + 0.6, 0.1]} position={[s * bw * 0.35, WALL_H + (bh + 0.6) / 2, z - 0.06]} color={C.dark} />)}
+      <Block size={[bw + 0.3, bh + 0.3, 0.12]} position={[0, y, z]} color={hover ? "#2563eb" : C.dark} />
+      <mesh position={[0, y, z + 0.07]}>
+        <planeGeometry args={[bw, bh]} />
+        <meshBasicMaterial map={texture} />
+      </mesh>
+    </group>
   );
 }
 

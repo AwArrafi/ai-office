@@ -6,7 +6,9 @@ import type { View } from "@/app/page";
 import { ABSENCE_LABEL, type AbsenceKind, type DeskState, type Person, STATE_LABEL, deskState, reportLines, today, visiblePeople } from "@/lib/mock";
 import type { Store } from "@/lib/store";
 import { type Room, roomPct, roomTargets } from "@/lib/targets";
-import { canEnter, RoomBoard, roomName } from "./Rooms";
+import { planRows } from "@/lib/plans";
+import { Roadmap } from "./Roadmap";
+import { canEnter, RoomDialog, roomName } from "./Rooms";
 import { Avatar, ReportBody, DOT, Due, Progress, StateDot, StatusPill, UpdateBadge, btnGhostCls, fmtDate } from "./ui";
 
 // WebGL only exists in the browser, so the 3D scene is never server-rendered.
@@ -28,6 +30,8 @@ export default function OfficeView({ store, viewer }: Props) {
     name: d.name,
     pct: canEnter(viewer, d.id) ? roomPct(roomTargets(d.id, Number(today.slice(0, 4)), store.targets), store.targetTasks) : null,
   }));
+  const [roadmap, setRoadmap] = useState(false);
+  const year = Number(today.slice(0, 4));
   const person = store.people.find((p) => p.id === selected) ?? null;
   // Everyone's desk is shown (from the directory); tasks and reports only load for people RLS lets you see.
   const canSee = (p: Person) => visiblePeople(viewer, store.people).some((v) => v.id === p.id);
@@ -37,53 +41,33 @@ export default function OfficeView({ store, viewer }: Props) {
   );
 
   return (
-    <div className="glass flex h-full flex-col overflow-hidden rounded-3xl md:flex-row">
-      <div className="relative min-h-[55vh] flex-1">
-        <Office3D people={store.people} tasks={store.tasks} selectedId={selected} onSelect={(id) => pick(id, null)} away={away} rooms={rooms} room={room} onRoom={(r) => pick(null, r)} />
-        <ul className="absolute right-3 top-3 space-y-1 rounded-xl border border-white/70 bg-white/60 p-3 text-xs shadow-lg shadow-blue-900/10 backdrop-blur-xl">
-          {(Object.keys(STATE_LABEL) as DeskState[]).map((s) => (
-            <li key={s} className="flex items-center gap-2">
-              <span className={`h-2.5 w-2.5 rounded-full ${DOT[s]}`} aria-hidden />
-              {STATE_LABEL[s]}
-            </li>
-          ))}
-        </ul>
-        <p className="pointer-events-none absolute bottom-3 left-3 rounded-lg border border-white/70 bg-white/60 px-2.5 py-1 text-xs text-slate-700 backdrop-blur">
-          Drag memutar · scroll zoom · klik kanan + drag geser · klik meja atau lantai ruangan untuk detail
-        </p>
+    <div className="glass relative h-full min-h-[55vh] overflow-hidden rounded-3xl">
+      <Office3D people={store.people} tasks={store.tasks} selectedId={selected} onSelect={(id) => pick(id, null)} away={away} rooms={rooms} room={room} onRoom={(r) => pick(null, r)} year={year} plans={planRows(store.plans, store.targetTasks, year, today)} onBoard={() => setRoadmap(true)} />
+      {/* The buttons open the same things as clicking the rooms and the board in 3D. */}
+      <div className="absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-2">
+        {(["divisi", ...store.departments.map((d) => d.id)] as Room[]).map((r) => (
+          <button key={r} type="button" onClick={() => pick(null, r)} className={`${btnGhostCls} text-xs`}>{roomName(store, r)}</button>
+        ))}
+        <button type="button" className={`${btnGhostCls} text-xs`} onClick={() => setRoadmap(true)}>🗺 Roadmap RKA {year}</button>
       </div>
-      <aside className="w-full shrink-0 overflow-y-auto border-t border-white/70 bg-white/45 md:w-80 md:border-l md:border-t-0">
-        {person ? (
+      <ul className="absolute bottom-3 right-3 space-y-1 rounded-xl border border-white/70 bg-white/60 p-3 text-xs shadow-lg shadow-blue-900/10 backdrop-blur-xl max-sm:hidden">
+        {(Object.keys(STATE_LABEL) as DeskState[]).map((s) => (
+          <li key={s} className="flex items-center gap-2">
+            <span className={`h-2.5 w-2.5 rounded-full ${DOT[s]}`} aria-hidden />
+            {STATE_LABEL[s]}
+          </li>
+        ))}
+      </ul>
+      <p className="pointer-events-none absolute bottom-3 left-3 rounded-lg border border-white/70 bg-white/60 px-2.5 py-1 text-xs text-slate-700 backdrop-blur">
+        Drag memutar · scroll zoom · klik kanan + drag geser · klik karyawan, ruangan, atau papan RKA
+      </p>
+      {person && (
+        <aside className="absolute inset-y-0 right-0 w-96 max-w-full overflow-y-auto border-l border-white/70 bg-white/85 shadow-2xl shadow-blue-900/20 backdrop-blur-xl">
           <Detail store={store} person={person} full={canSee(person)} away={away[person.id]} onClose={() => pick(null, null)} />
-        ) : (
-          <div className="space-y-5 p-5">
-            <div>
-              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">Ruangan</h2>
-              <div className="flex flex-wrap gap-2">
-                {(["divisi", ...store.departments.map((d) => d.id)] as Room[]).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={room === r}
-                    onClick={() => pick(null, room === r ? null : r)}
-                    className={`rounded-full border px-3 py-1 text-sm font-medium transition ${room === r ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white/70 text-slate-700 hover:bg-white"}`}
-                  >
-                    {roomName(store, r)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {room === null ? (
-              <p className="text-sm text-slate-600">Klik ruangan untuk melihat tugas inti departemennya, atau klik meja seseorang untuk melihat tugas dan laporannya.</p>
-            ) : (
-              <section className="space-y-3">
-                <h2 className="font-semibold text-blue-950">{roomName(store, room)}</h2>
-                <RoomBoard key={room} store={store} viewer={viewer} room={room} />
-              </section>
-            )}
-          </div>
-        )}
-      </aside>
+        </aside>
+      )}
+      {room !== null && <RoomDialog store={store} viewer={viewer} room={room} onClose={() => pick(null, null)} />}
+      {roadmap && <Roadmap store={store} viewer={viewer} onClose={() => setRoadmap(false)} />}
     </div>
   );
 }
