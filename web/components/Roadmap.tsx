@@ -19,7 +19,7 @@ export function Roadmap({ store, viewer, onClose }: { store: Store; viewer: Pers
   const [view, setView] = useState<"map" | "table">("map");
   useEffect(() => dialog.current?.showModal(), []);
   const places = store.departments.filter((d) => canEnter(viewer, d.id));
-  const rows = planRows(store.plans, store.targetTasks, year, today);
+  const rows = planRows(store.plans, store.planTasks, year, today);
   const groups = places
     .filter((d) => dept === "all" || d.id === dept)
     .map((d) => ({ ...d, rows: rows.filter((r) => r.plan.department_id === d.id) }))
@@ -30,7 +30,7 @@ export function Roadmap({ store, viewer, onClose }: { store: Store; viewer: Pers
       ref={dialog}
       onClose={onClose}
       aria-label={`Roadmap RKA ${year}`}
-      className="m-auto h-[90vh] w-[min(1200px,96vw)] flex-col overflow-hidden rounded-2xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 open:flex"
+      className="m-auto h-[90vh] w-[min(1400px,96vw)] flex-col overflow-hidden rounded-2xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/50 open:flex"
     >
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3">
         <h2 className="font-semibold text-blue-950">Roadmap RKA</h2>
@@ -48,9 +48,9 @@ export function Roadmap({ store, viewer, onClose }: { store: Store; viewer: Pers
         )}
         <button className={`${btnGhostCls} ml-auto text-xs`} onClick={() => dialog.current?.close()}>✕ Tutup</button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
+      <div className="min-h-0 flex-1 overflow-auto">
         {groups.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-700">Belum ada rencana RKA di {year}. Kadep/Kadiv menambahkannya di Tugas Tim → Rencana RKA.</p>
+          <p className="py-10 text-center text-sm text-slate-700">Belum ada RKA di {year}. Kadep/Kadiv menambahkannya di Tugas Tim → RKA.</p>
         ) : view === "map" ? (
           <Gantt store={store} groups={groups} year={year} />
         ) : (
@@ -58,10 +58,11 @@ export function Roadmap({ store, viewer, onClose }: { store: Store; viewer: Pers
         )}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200 px-4 py-2.5 text-xs text-slate-700">
-        <span className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-slate-300" aria-hidden />Jadwal RKA</span>
+        <span className="flex items-center gap-1.5"><span className="h-1.5 w-5 rounded-full bg-slate-400" aria-hidden />Jadwal RKA</span>
         {(["Berjalan", "Lewat tenggat", "Selesai"] as PlanState[]).map((s) => (
           <span key={s} className="flex items-center gap-1.5"><span className="h-3 w-5 rounded" style={{ background: STATE_HEX[s] }} aria-hidden />{s}</span>
         ))}
+        <span className="flex items-center gap-1.5"><span className="h-3.5 w-0.5 bg-amber-500" aria-hidden />Hari ini</span>
         <span>Jadwal RKA hanya pedoman. Telat dinilai dari tenggat pelaksanaan.</span>
       </div>
     </dialog>
@@ -71,94 +72,98 @@ export function Roadmap({ store, viewer, onClose }: { store: Store; viewer: Pers
 type Group = { id: number; name: string; rows: PlanRow[] };
 const names = (store: Store, r: PlanRow) => r.assignees.map((id) => store.people.find((p) => p.id === id)?.name ?? "?").join(", ");
 
+// border-separate: collapsed borders scroll away from a sticky header.
+const gridCls = "w-full border-separate border-spacing-0 border-l border-slate-300 text-left text-sm";
+const cellCls = "border-b border-r border-slate-300 px-2.5 py-1.5 align-top";
+const headCls = "sticky top-0 z-20 border-b border-r border-t border-slate-300 bg-emerald-100 px-2.5 py-2 text-xs font-semibold text-emerald-950";
+
 function Gantt({ store, groups, year }: { store: Store; groups: Group[]; year: number }) {
   const now = inYear(today, today, year);
   const at = (p: { left: number; width: number }) => ({ left: `${p.left * 100}%`, width: `${p.width * 100}%` });
   return (
-    <div className="grid min-w-[860px] grid-cols-[250px_1fr] text-sm">
-      <div />
-      <div className="grid grid-cols-12 border-b border-slate-200 pb-1.5 text-xs font-medium text-slate-600">
-        {MONTHS.map((m) => <span key={m} className="pl-1">{m}</span>)}
-      </div>
-      {groups.map((g) => (
-        <Fragment key={g.id}>
-          <h3 className="col-span-2 mt-4 rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-700">{g.name}</h3>
-          {g.rows.map((r) => {
-            const plan = inYear(r.plan.plan_start, r.plan.plan_end, year);
-            const real = inYear(r.start, r.due, year);
-            const atEnd = !!real && real.left + real.width > 0.93; // no room right of the bar
-            return (
-              <Fragment key={r.plan.id}>
-                <div className="border-b border-slate-100 py-2 pr-3">
-                  <div className="font-medium text-blue-950 wrap-anywhere">{r.plan.title}</div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-                    <Chip tone={TONE[r.state]}>{r.state}</Chip>{names(store, r)}
-                  </div>
-                </div>
-                <div
-                  className="relative min-h-14 border-b border-slate-100"
-                  style={{ backgroundImage: "linear-gradient(to right, #eef2f7 1px, transparent 1px)", backgroundSize: "calc(100% / 12) 100%" }}
-                >
-                  {plan && (
-                    <div
-                      className="absolute top-2.5 h-1.5 rounded-full bg-slate-300"
-                      style={at(plan)}
-                      title={`Jadwal RKA ${fmtDate(r.plan.plan_start!)} – ${fmtDate(r.plan.plan_end!)}`}
-                    />
-                  )}
-                  {real && (
-                    <>
+    <table className={`${gridCls} min-w-[1080px] table-fixed`}>
+      <colgroup>
+        <col className="w-11" /><col className="w-56" /><col className="w-28" /><col className="w-36" /><col className="w-16" />
+        {MONTHS.map((m) => <col key={m} />)}
+      </colgroup>
+      <thead>
+        <tr>
+          {["No", "Uraian kegiatan", "Pelaksana", "Status", "Progres"].map((h) => <th key={h} className={`${headCls} ${h === "Progres" ? "!px-1.5 text-center" : ""}`}>{h}</th>)}
+          {MONTHS.map((m) => <th key={m} className={`${headCls} !px-0 text-center`}>{m}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {groups.map((g) => (
+          <Fragment key={g.id}>
+            <tr>
+              <th colSpan={17} scope="rowgroup" className={`${cellCls} bg-slate-200 font-semibold text-blue-950`}>{g.name}</th>
+            </tr>
+            {g.rows.map((r, i) => {
+              const plan = inYear(r.plan.plan_start, r.plan.plan_end, year);
+              const real = inYear(r.start, r.due, year);
+              return (
+                <tr key={r.plan.id}>
+                  <td className={`${cellCls} tabular-nums`}>{i + 1}</td>
+                  <td className={`${cellCls} font-medium text-blue-950 wrap-anywhere`}>{r.plan.title}</td>
+                  <td className={`${cellCls} wrap-anywhere`}>{names(store, r) || "–"}</td>
+                  <td className={`${cellCls} whitespace-nowrap`}><Chip tone={TONE[r.state]}>{r.state}</Chip></td>
+                  <td className={`${cellCls} !px-1.5 text-center tabular-nums`}>{r.start ? `${r.progress}%` : "–"}</td>
+                  <td
+                    colSpan={12}
+                    className="relative h-12 border-b border-slate-300 p-0"
+                    style={{ backgroundImage: "linear-gradient(to left, #cbd5e1 1px, transparent 1px)", backgroundSize: "calc(100% / 12) 100%" }}
+                  >
+                    {plan && (
                       <div
-                        className="absolute top-6 h-5 min-w-1 overflow-hidden rounded-md"
-                        style={{ ...at(real), background: `${STATE_HEX[r.state]}33` }}
+                        className="absolute top-2 h-2 rounded-sm bg-slate-400"
+                        style={at(plan)}
+                        title={`Jadwal RKA ${fmtDate(r.plan.plan_start!)} – ${fmtDate(r.plan.plan_end!)}`}
+                      />
+                    )}
+                    {real && (
+                      <div
+                        className="absolute top-5.5 h-4.5 min-w-1 overflow-hidden rounded-sm"
+                        style={{ ...at(real), background: `${STATE_HEX[r.state]}40` }}
                         title={`Pelaksanaan ${fmtDate(r.start!)} – ${r.due ? fmtDate(r.due) : "tanpa tenggat"}, ${r.progress}%`}
                       >
                         <div className="h-full" style={{ width: `${r.progress}%`, background: STATE_HEX[r.state] }} />
                       </div>
-                      <span
-                        className={`absolute top-6.5 text-xs font-medium tabular-nums text-slate-700 ${atEnd ? "-translate-x-full pr-1.5" : "pl-1.5"}`}
-                        style={{ left: `${(atEnd ? real.left : real.left + real.width) * 100}%` }}
-                      >
-                        {r.progress}%
-                      </span>
-                    </>
-                  )}
-                  {now && <div className="absolute inset-y-0 w-px bg-amber-500" style={{ left: `${now.left * 100}%` }} title="Hari ini" />}
-                </div>
-              </Fragment>
-            );
-          })}
-        </Fragment>
-      ))}
-    </div>
+                    )}
+                    {now && <div className="absolute inset-y-0 w-0.5 bg-amber-500" style={{ left: `${now.left * 100}%` }} title="Hari ini" />}
+                  </td>
+                </tr>
+              );
+            })}
+          </Fragment>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
 function Sheet({ store, groups }: { store: Store; groups: Group[] }) {
-  const cell = "border border-slate-200 px-2.5 py-1.5 align-top";
   const span = (a: string | null, b: string | null) => (a ? `${fmtDate(a)} – ${b ? fmtDate(b) : "tanpa tenggat"}` : "–");
   const lines = groups.flatMap((g) => g.rows.map((r) => ({ r, dept: g.name })));
   return (
-    <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
-      <thead className="bg-emerald-50 text-xs text-emerald-950">
+    <table className={`${gridCls} min-w-[920px]`}>
+      <thead>
         <tr>
-          {["No", "Departemen", "Tugas inti", "Kegiatan", "Jadwal RKA", "Pelaksana", "Pelaksanaan", "Progres", "Status"].map((h) => (
-            <th key={h} className={`${cell} font-semibold`}>{h}</th>
+          {["No", "Departemen", "Uraian kegiatan", "Jadwal RKA", "Pelaksana", "Pelaksanaan", "Progres", "Status"].map((h) => (
+            <th key={h} className={headCls}>{h}</th>
           ))}
         </tr>
       </thead>
       <tbody>
         {lines.map(({ r, dept }, i) => (
           <tr key={r.plan.id} className="even:bg-slate-50/70">
-            <td className={`${cell} tabular-nums`}>{i + 1}</td>
-            <td className={cell}>{dept}</td>
-            <td className={cell}>{store.targets.find((t) => t.id === r.plan.target_id)?.title ?? "–"}</td>
-            <td className={`${cell} font-medium`}>{r.plan.title}</td>
-            <td className={cell}>{span(r.plan.plan_start, r.plan.plan_end)}</td>
-            <td className={cell}>{names(store, r) || "–"}</td>
-            <td className={cell}>{span(r.start, r.due)}</td>
-            <td className={`${cell} w-32`}><Progress value={r.progress} /></td>
-            <td className={`${cell} whitespace-nowrap`}><Chip tone={TONE[r.state]}>{r.state}</Chip></td>
+            <td className={`${cellCls} tabular-nums`}>{i + 1}</td>
+            <td className={cellCls}>{dept}</td>
+            <td className={`${cellCls} font-medium`}>{r.plan.title}</td>
+            <td className={cellCls}>{span(r.plan.plan_start, r.plan.plan_end)}</td>
+            <td className={cellCls}>{names(store, r) || "–"}</td>
+            <td className={cellCls}>{span(r.start, r.due)}</td>
+            <td className={`${cellCls} w-32`}><Progress value={r.progress} /></td>
+            <td className={`${cellCls} whitespace-nowrap`}><Chip tone={TONE[r.state]}>{r.state}</Chip></td>
           </tr>
         ))}
       </tbody>

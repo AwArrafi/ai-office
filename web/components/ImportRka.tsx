@@ -4,7 +4,7 @@ import { useState } from "react";
 import { leads, type Person, today } from "@/lib/mock";
 import { monthNames, parseRka, rkaPeriod, type RkaItem, rkaYear } from "@/lib/rka";
 import type { Store } from "@/lib/store";
-import { btnCls, btnGhostCls, Card, Chip, Empty, inputCls, selectCls } from "./ui";
+import { btnCls, btnGhostCls, Card, Chip, confirmSchedule, Empty, inputCls, selectCls } from "./ui";
 
 // dept 0 = not chosen yet.
 type Line = RkaItem & { on: boolean; dept: number };
@@ -43,10 +43,12 @@ export function ImportRka({ store, viewer, onDone }: { store: Store; viewer: Per
   }
 
   async function save() {
+    const dated = chosen.filter((l) => l.months.length).length;
+    if (dated && !confirmSchedule(`${dated} RKA tahun ${year} sesuai bulan di file`)) return;
     setBusy(true);
     const err = await store.addPlans(
       chosen.map((l) => ({
-        title: l.title, department_id: l.dept, target_id: null, ...rkaPeriod(l.months, year),
+        title: l.title, department_id: l.dept, ...rkaPeriod(l.months, year),
         description: `Kelompok RKA: ${l.group || "-"}. Bulan anggaran: ${monthNames(l.months)}.`,
       })),
     );

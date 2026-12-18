@@ -9,7 +9,7 @@ import {
   btnCls, btnGhostCls, fmtDate, inputCls, selectCls,
 } from "./ui";
 import { isDirection, TaskLinks } from "./TaskLinks";
-import { CheckpointChip, Checkpoints } from "./Targets";
+import { CheckpointChip, Checkpoints, ReasonInput, TaskJustification } from "./Checkpoints";
 import { RoomBoard } from "./Rooms";
 import { awaitsReply, Comments } from "./Comments";
 import { AbsenceCard, HolidayCalendar } from "./DaysOff";
@@ -83,7 +83,7 @@ export function StaffHome({ store, viewer, go }: Props) {
       </div>
       {viewer.department_id !== null && (
         <Card className="mt-4 p-5">
-          <h2 className="mb-2 font-semibold text-blue-950">Tugas inti departemen</h2>
+          <h2 className="mb-2 font-semibold text-blue-950">RKA departemen</h2>
           <RoomBoard store={store} viewer={viewer} room={viewer.department_id} />
         </Card>
       )}
@@ -229,6 +229,8 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
   const set = (patch: Partial<DailyEntry>) => setEntry((e) => normalize({ ...e, ...patch }));
   // With checkpoints, progress and "Selesai" come from the ticks (the database recalculates them).
   const ticked = store.checkpoints.some((c) => c.task_id === t.id);
+  const [reason, setReason] = useState("");
+  const needReason = entry.status === "Selesai" && today > t.due && !store.justifications.some((j) => j.task_id === t.id && j.checkpoint_id === null);
 
   return (
     <>
@@ -252,7 +254,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
               e.preventDefault();
               if (!entry.note.trim() || busy) return;
               setBusy(true);
-              const err = await store.saveUpdate({ ...entry, note: entry.note.trim() });
+              const err = (needReason ? await store.justify(t.id, null, reason.trim()) : null) ?? (await store.saveUpdate({ ...entry, note: entry.note.trim() }));
               setBusy(false);
               if (err) setError(err);
               else onDone();
@@ -299,9 +301,10 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
               </label>
               )}
             </div>
+            {needReason && <ReasonInput value={reason} onChange={setReason} what="tugas ini" />}
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <div className="flex gap-2">
-              <button className={btnCls} disabled={!entry.note.trim() || busy}>{busy ? "Menyimpan…" : "Simpan update"}</button>
+              <button className={btnCls} disabled={!entry.note.trim() || busy || (needReason && reason.trim().length < 5)}>{busy ? "Menyimpan…" : "Simpan update"}</button>
               <button type="button" className={btnGhostCls} onClick={onDone}>Batal</button>
             </div>
           </form>
@@ -321,6 +324,7 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
           )}
           <Card className="p-5">
             <h2 className="mb-3 text-sm font-semibold text-blue-950">Riwayat tugas ini</h2>
+            <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
             <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={t.assignee} />}</Timeline>
           </Card>
         </div>

@@ -259,3 +259,7 @@ export function ReportBody({ lines }: { lines: string[] }) {
     </ul>
   );
 }
+
+// The database refuses changes once a schedule is set, so every way to set one asks first.
+export const confirmSchedule = (what: string) =>
+  confirm(`Tetapkan jadwal ${what}?\n\nPERINGATAN: setelah disimpan, jadwalnya terkunci dan tidak bisa diubah lagi. Pastikan tanggalnya sudah benar.`);

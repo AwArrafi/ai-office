@@ -14,12 +14,11 @@ export type Task = {
   status: TaskStatus;
   progress: number;
   side: boolean; // added by the member themself, not assigned
-  target: number | null;
-  plan: number | null; // the RKA plan it was started from
+  plan: number | null; // the RKA line it belongs to
 };
-// Target → Task → Checkpoint (PRD §12.3); shown as "Tugas inti" → sub tugas (§12.15). department null = whole division.
-export type Target = { id: number; title: string; period: "tahun" | "bulan"; start_date: string; end_date: string; department_id: number | null; created_by: string };
 export type Checkpoint = { id: number; task_id: number; title: string; due: string; done_at: string | null; done_by: string | null };
+// Reason for late work; checkpoint_id null = the task itself. Locked once written.
+export type Justification = { id: number; task_id: number; checkpoint_id: number | null; note: string; created_at: string };
 // Far-future stand-in for "no deadline": never late, sorts last, no null checks at every comparison.
 export const NO_DUE = "9999-12-31";
 // One entry per task per workday: what was done, where it stands.

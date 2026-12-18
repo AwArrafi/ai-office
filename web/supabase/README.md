@@ -19,6 +19,11 @@ Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Of
   - `20261216020000_department_rooms.sql`: fungsi `target_tasks()` (sub tugas dari tugas inti, terbuka untuk satu departemen) dan log pindah departemen (`anggota_dipindah`). **Wajib dijalankan**, aplikasi memanggil fungsi ini saat memuat data.
   - `20261216030000_acting_head.sql`: Kadep sementara (`departments.acting_head`, fungsi `app.leads`), dan nama departemen terbuka untuk semua anggota. **Wajib dijalankan**, aplikasi membaca kolom ini saat memuat data.
   - `20261216040000_plans.sql`: rencana RKA (`plans`, `tasks.plan_id`) dan `target_tasks()` versi baru. **Wajib dijalankan**, aplikasi membacanya saat memuat data.
+  - `20261217000000_rka_is_core_work.sql`: uraian RKA = tugas inti. Pimpinan bisa menautkan tugas ke RKA, dan tugas di bawah tugas inti lama dipindah ke RKA. Tabel `targets` tetap ada, tapi tidak dipakai aplikasi lagi. Aman dijalankan ulang.
+  - `20261218000000_edit_plans.sql`: pimpinan bisa mengisi jadwal RKA yang masih kosong, sekali saja; setelah itu RKA terkunci. Riwayat kerja tidak bisa hilang: RKA yang punya tugas, tugas, dan checkpoint yang sudah dicentang tidak bisa dihapus. Semua perubahan tercatat di log. Aman dijalankan ulang.
+  - `20261218010000_lock_deadlines.sql`: tanggal mulai dan tenggat tugas terkunci begitu tenggatnya ada; tugas sampingan boleh diberi tenggat sekali. Koreksi hanya lewat SQL Editor. Aman dijalankan ulang.
+  - `20261218020000_justifications.sql`: justifikasi wajib untuk checkpoint yang dicentang lewat tanggalnya dan tugas yang selesai lewat tenggat; terkunci setelah dikirim. Aman dijalankan ulang.
+  - `20261218030000_task_starts_with_plan.sql`: tugas di bawah RKA tidak boleh mulai sebelum jadwal RKA-nya. Aman dijalankan ulang.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)

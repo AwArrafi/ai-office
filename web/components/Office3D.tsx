@@ -8,8 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasTexture, type Group, type Mesh, RepeatWrapping, SRGBColorSpace } from "three";
 import { lookOf } from "@/lib/look";
 import { type DeskState, type Person, type Task, deskState } from "@/lib/mock";
-import { inYear, type PlanRow } from "@/lib/plans";
-import type { Room } from "@/lib/targets";
+import { inYear, type PlanRow, type Room } from "@/lib/plans";
 import { STATE_HEX } from "./Roadmap";
 
 type V3 = [number, number, number];
@@ -67,7 +66,7 @@ type Props = {
   selectedId: string | null;
   onSelect: (id: string) => void;
   away?: Record<string, string>; // person id → reason (Sakit, Cuti, ...) for approved leave today; their figure dozes at the desk
-  rooms: { id: number; name: string; pct: number | null }[]; // one per department; pct null = no tugas inti, or not visible
+  rooms: { id: number; name: string; pct: number | null }[]; // one per department; pct null = no RKA started, or not visible
   room: Room | null;
   onRoom: (room: Room) => void;
   year: number;

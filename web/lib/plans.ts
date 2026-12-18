@@ -1,14 +1,25 @@
 // RKA roadmap: planned schedule next to what actually happened. PRD v2 §12.15.
-import { NO_DUE } from "./mock.ts";
-import type { TargetTask } from "./targets.ts";
+import { NO_DUE, type TaskStatus } from "./mock.ts";
 
-export type Plan = { id: number; title: string; description: string; department_id: number; target_id: number | null; plan_start: string | null; plan_end: string | null };
+// A task made from an RKA line; title and assignee are null when the member is in another department (the database hides them).
+export type PlanTask = { id: number; plan_id: number | null; title: string | null; assignee: string | null; status: TaskStatus; progress: number; start_date: string; due: string };
+// A department id, or all departments together.
+export type Room = number | "divisi";
+
+export type Plan = { id: number; title: string; description: string; department_id: number; plan_start: string | null; plan_end: string | null };
 export type PlanState = "Belum dikerjakan" | "Berjalan" | "Lewat tenggat" | "Selesai";
 // start/due: the real dates set when the plan was started (null before that, or without a deadline).
 export type PlanRow = { plan: Plan; state: PlanState; progress: number; assignees: string[]; start: string | null; due: string | null };
 
+// An RKA line is the average of its members' tasks; RKA lines together are the average of those that have tasks.
+// Lines without tasks are only a reference and stay out of it. null = nothing started yet.
+export const rkaPct = (rows: PlanRow[]) => {
+  const started = rows.filter((r) => r.state !== "Belum dikerjakan");
+  return started.length ? Math.round(started.reduce((n, r) => n + r.progress, 0) / started.length) : null;
+};
+
 // Plans that touch the year by their RKA schedule or their real dates; plans without any date are always listed.
-export function planRows(plans: Plan[], subs: TargetTask[], year: number, today: string): PlanRow[] {
+export function planRows(plans: Plan[], subs: PlanTask[], year: number, today: string): PlanRow[] {
   const from = `${year}-01-01`, to = `${year}-12-31`;
   const touches = (a: string | null, b: string | null) => a !== null && a <= to && (b ?? a) >= from;
   return plans
@@ -32,11 +43,13 @@ export function planRows(plans: Plan[], subs: TargetTask[], year: number, today:
     .sort((a, b) => (a.plan.plan_start ?? a.start ?? NO_DUE).localeCompare(b.plan.plan_start ?? b.start ?? NO_DUE) || a.plan.id - b.plan.id);
 }
 
-// Where a period sits in the year, as fractions 0..1 of its width (end day included); null when outside.
+// Where a period sits in a year of 12 equally wide months, as fractions 0..1 (end day included); null when outside.
 export function inYear(from: string | null, to: string | null, year: number): { left: number; width: number } | null {
   if (!from) return null;
-  const first = Date.UTC(year, 0, 1), span = Date.UTC(year + 1, 0, 1) - first;
-  const left = Math.max(0, (Date.parse(from) - first) / span);
-  const right = Math.min(1, (Date.parse(to ?? from) + 86_400_000 - first) / span);
+  const at = (date: string, daysDone: (day: number) => number) => {
+    const [y, m, d] = date.split("-").map(Number);
+    return y < year ? 0 : y > year ? 1 : (m - 1 + daysDone(d) / new Date(y, m, 0).getDate()) / 12;
+  };
+  const left = at(from, (d) => d - 1), right = at(to ?? from, (d) => d);
   return right > left ? { left, width: right - left } : null;
 }

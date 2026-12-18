@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Plan } from "./plans";
-import type { TargetTask } from "./targets";
-import { type Absence, type AbsenceKind, type Checkpoint, type Target, type DaysOff, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
+import type { Plan, PlanTask } from "./plans";
+import { type Absence, type AbsenceKind, type Checkpoint, type DaysOff, type Justification, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
 import { supabase } from "./supabase";
 
 export type DailyEntry = { task: number; note: string; progress: number; status: TaskStatus };
@@ -24,12 +23,12 @@ export function normalize(e: DailyEntry): DailyEntry {
   return e;
 }
 
-type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; targets: Target[]; targetTasks: TargetTask[]; plans: Plan[]; checkpoints: Checkpoint[]; comments: UpdateComment[] };
+type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; planTasks: PlanTask[]; plans: Plan[]; checkpoints: Checkpoint[]; comments: UpdateComment[]; justifications: Justification[] };
 const NO_DAYS_OFF: DaysOff = { holidays: [], absences: [] };
 type PgError = { message: string; code?: string } | null;
 
 const friendly = (e: { message: string; code?: string }) =>
-  e.code === "42501" ? "Kamu tidak punya izin untuk itu." : e.code === "23505" ? "Data itu sudah ada." : e.message;
+  e.code === "42501" ? "Kamu tidak punya izin untuk itu." : e.code === "23505" ? "Data itu sudah ada." : e.code === "23503" ? "Tidak bisa dihapus, sudah ada riwayat kerjanya." : e.message;
 
 // Calls a server route with the user's session, so the server can check who is asking.
 async function api(path: string, body: unknown): Promise<string | null> {
@@ -50,9 +49,9 @@ export function useStore() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, targetTasks, plans, checkpoints, comments] = await Promise.all([
+    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications] = await Promise.all([
       supabase.rpc("directory"),
-      supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, target_id, plan_id"),
+      supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, plan_id"),
       // shortcut: the API returns at most 1000 rows, so newest first; page through them once the team passes that
       supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted").order("date", { ascending: false }),
       supabase.from("daily_reports").select("id, staff_id, date, note"),
@@ -62,19 +61,19 @@ export function useStore() {
       supabase.from("task_links").select("id, task_id, title, url, file_path, size, added_by, created_at").order("created_at"),
       supabase.from("holidays").select("date, name").order("date"),
       supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }),
-      supabase.from("targets").select("id, title, period, start_date, end_date, department_id, created_by").order("end_date"),
       supabase.rpc("target_tasks"),
-      supabase.from("plans").select("id, title, description, department_id, target_id, plan_start, plan_end").order("plan_start").order("id"),
+      supabase.from("plans").select("id, title, description, department_id, plan_start, plan_end").order("plan_start").order("id"),
       supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by").order("due"),
       supabase.from("update_comments").select("id, update_id, author, body, created_at").order("id"),
+      supabase.from("justifications").select("id, task_id, checkpoint_id, note, created_at"),
     ]);
-    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, targets, targetTasks, plans, checkpoints, comments].find((r) => r.error)?.error;
+    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
     setError("");
     setData({
       people: (dir.data as Person[]).map((p) =>
         p.role === "kadep" ? { ...p, heads: [p.department_id!, ...(departments.data as Department[]).filter((d) => d.acting_head === p.id && d.id !== p.department_id).map((d) => d.id)] } : p),
-      tasks: tasks.data!.map(({ created_by, target_id, plan_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, target: target_id, plan: plan_id }) as Task),
+      tasks: tasks.data!.map(({ created_by, plan_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, plan: plan_id }) as Task),
       updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted }) as TaskUpdate),
       reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note })),
       departments: departments.data as Department[],
@@ -82,12 +81,12 @@ export function useStore() {
       recaps: recaps.data as AiJob[],
       links: links.data as TaskLink[],
       off: { holidays: holidays.data as Holiday[], absences: absences.data as Absence[] },
-      targets: targets.data as Target[],
-      // Plans without a task come along as planned rows; they are only a reference, so they stay out of the percentages.
-      targetTasks: (targetTasks.data as (Omit<TargetTask, "due"> & { due: string | null; planned: boolean })[]).filter((t) => !t.planned).map((t) => ({ ...t, due: t.due ?? NO_DUE })),
+      // Plans without a task come along as planned rows; they are only a reference, so they stay out.
+      planTasks: (planTasks.data as (Omit<PlanTask, "due"> & { due: string | null; planned: boolean })[]).filter((t) => !t.planned).map((t) => ({ ...t, due: t.due ?? NO_DUE })),
       plans: plans.data as Plan[],
       checkpoints: checkpoints.data as Checkpoint[],
       comments: comments.data as UpdateComment[],
+      justifications: justifications.data as Justification[],
     });
   }, []);
 
@@ -117,34 +116,38 @@ export function useStore() {
     recaps: data?.recaps ?? [],
     links: data?.links ?? [],
     off: data?.off ?? NO_DAYS_OFF,
-    targets: data?.targets ?? [],
     // Sub tasks of every visible target, also those of colleagues (title, name, progress and dates only).
-    targetTasks: data?.targetTasks ?? [],
+    planTasks: data?.planTasks ?? [],
     plans: data?.plans ?? [],
     checkpoints: data?.checkpoints ?? [],
     comments: data?.comments ?? [],
+    justifications: data?.justifications ?? [],
     reload: load,
-    // Task plus its optional target and first checkpoints (a task with checkpoints gets its progress from them).
-    addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "target"> & { start_date: string }, checkpoints: { title: string; due: string }[] = []) => {
-      const { target, ...rest } = t;
-      const { data, error } = await supabase.from("tasks").insert({ ...rest, target_id: target }).select("id").single();
+    // Task plus its optional RKA line and first checkpoints (a task with checkpoints gets its progress from them).
+    addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "plan"> & { start_date: string }, checkpoints: { title: string; due: string }[] = []) => {
+      const { plan, ...rest } = t;
+      const { data, error } = await supabase.from("tasks").insert({ ...rest, plan_id: plan }).select("id").single();
       if (error) return friendly(error);
       if (checkpoints.length) return run(supabase.from("checkpoints").insert(checkpoints.map((c) => ({ ...c, task_id: data.id }))));
       return after(null);
     },
-    setTaskTarget: (id: number, target: number | null) => run(supabase.from("tasks").update({ target_id: target }).eq("id", id)),
-    // Targets: kadiv (division or any department) or kadep (own department); checked in the database.
-    addTarget: (t: Omit<Target, "id" | "created_by">) => run(supabase.from("targets").insert(t)),
-    removeTarget: (id: number) => run(supabase.from("targets").delete().eq("id", id)),
+    setTaskPlan: (id: number, plan: number | null) => run(supabase.from("tasks").update({ plan_id: plan }).eq("id", id)),
     addPlans: (p: Omit<Plan, "id">[]) => run(supabase.from("plans").insert(p)),
+    editPlan: (id: number, p: Pick<Plan, "title" | "description" | "plan_start" | "plan_end">) => run(supabase.from("plans").update(p).eq("id", id)),
     removePlan: (id: number) => run(supabase.from("plans").delete().eq("id", id)),
     // Tasks made with a plan as the example: one per person, all in one insert.
-    addPlanTasks: (t: { plan_id: number; title: string; description: string; target_id: number | null; start_date: string; due: string }, people: string[]) =>
-      run(supabase.from("tasks").insert(people.map((assignee) => ({ ...t, assignee })))),
+    addPlanTasks: async (t: { plan_id: number; title: string; description: string; start_date: string; due: string }, people: string[], checkpoints: { title: string; due: string }[] = []) => {
+      const { data, error } = await supabase.from("tasks").insert(people.map((assignee) => ({ ...t, assignee }))).select("id");
+      if (error) return friendly(error);
+      if (checkpoints.length) return run(supabase.from("checkpoints").insert(data.flatMap((x) => checkpoints.map((c) => ({ ...c, task_id: x.id })))));
+      return after(null);
+    },
     addCheckpoint: (task_id: number, title: string, due: string) => run(supabase.from("checkpoints").insert({ task_id, title, due })),
     removeCheckpoint: (id: number) => run(supabase.from("checkpoints").delete().eq("id", id)),
     addComment: (update_id: number, body: string) => run(supabase.from("update_comments").insert({ update_id, body })),
     removeComment: (id: number) => run(supabase.from("update_comments").delete().eq("id", id)),
+    // Required before late work counts as done; the database refuses it otherwise.
+    justify: (task_id: number, checkpoint_id: number | null, note: string) => run(supabase.from("justifications").insert({ task_id, checkpoint_id, note })),
     tickCheckpoint: (id: number, done: boolean) => run(supabase.rpc("tick_checkpoint", { checkpoint_id: id, done })),
     // Work nobody assigned: the member adds it for themself, without a deadline. Returns the new task id.
     addSideTask: async (title: string, me: string): Promise<{ error: string | null; id?: number }> => {

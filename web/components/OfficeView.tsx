@@ -5,8 +5,7 @@ import { useState } from "react";
 import type { View } from "@/app/page";
 import { ABSENCE_LABEL, type AbsenceKind, type DeskState, type Person, STATE_LABEL, deskState, reportLines, today, visiblePeople } from "@/lib/mock";
 import type { Store } from "@/lib/store";
-import { type Room, roomPct, roomTargets } from "@/lib/targets";
-import { planRows } from "@/lib/plans";
+import { planRows, rkaPct, type Room } from "@/lib/plans";
 import { Roadmap } from "./Roadmap";
 import { canEnter, RoomDialog, roomName } from "./Rooms";
 import { Avatar, ReportBody, DOT, Due, Progress, StateDot, StatusPill, UpdateBadge, btnGhostCls, fmtDate } from "./ui";
@@ -25,13 +24,14 @@ export default function OfficeView({ store, viewer }: Props) {
   const [room, setRoom] = useState<Room | null>(null);
   // One thing open at a time: a person or a room.
   const pick = (person: string | null, next: Room | null) => { setSelected(person); setRoom(next); };
+  const year = Number(today.slice(0, 4));
+  const rka = planRows(store.plans, store.planTasks, year, today);
   const rooms = store.departments.map((d) => ({
     id: d.id,
     name: d.name,
-    pct: canEnter(viewer, d.id) ? roomPct(roomTargets(d.id, Number(today.slice(0, 4)), store.targets), store.targetTasks) : null,
+    pct: canEnter(viewer, d.id) ? rkaPct(rka.filter((r) => r.plan.department_id === d.id)) : null,
   }));
   const [roadmap, setRoadmap] = useState(false);
-  const year = Number(today.slice(0, 4));
   const person = store.people.find((p) => p.id === selected) ?? null;
   // Everyone's desk is shown (from the directory); tasks and reports only load for people RLS lets you see.
   const canSee = (p: Person) => visiblePeople(viewer, store.people).some((v) => v.id === p.id);
@@ -42,10 +42,10 @@ export default function OfficeView({ store, viewer }: Props) {
 
   return (
     <div className="glass relative h-full min-h-[55vh] overflow-hidden rounded-3xl">
-      <Office3D people={store.people} tasks={store.tasks} selectedId={selected} onSelect={(id) => pick(id, null)} away={away} rooms={rooms} room={room} onRoom={(r) => pick(null, r)} year={year} plans={planRows(store.plans, store.targetTasks, year, today)} onBoard={() => setRoadmap(true)} />
+      <Office3D people={store.people} tasks={store.tasks} selectedId={selected} onSelect={(id) => pick(id, null)} away={away} rooms={rooms} room={room} onRoom={(r) => pick(null, r)} year={year} plans={rka} onBoard={() => setRoadmap(true)} />
       {/* The buttons open the same things as clicking the rooms and the board in 3D. */}
       <div className="absolute left-3 top-3 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-2">
-        {(["divisi", ...store.departments.map((d) => d.id)] as Room[]).map((r) => (
+        {(["divisi", ...store.departments.map((d) => d.id)] as Room[]).filter((r) => r !== "divisi" || canEnter(viewer, r)).map((r) => (
           <button key={r} type="button" onClick={() => pick(null, r)} className={`${btnGhostCls} text-xs`}>{roomName(store, r)}</button>
         ))}
         <button type="button" className={`${btnGhostCls} text-xs`} onClick={() => setRoadmap(true)}>🗺 Roadmap RKA {year}</button>
