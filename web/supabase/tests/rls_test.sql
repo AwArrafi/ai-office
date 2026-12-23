@@ -86,12 +86,9 @@ select t.ok(t.affected($$update tasks set due = app.today() + 3 where title = 'B
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) select id, 'Printer terpasang', 50, 'Dikerjakan' from tasks where title = 'Bantu pasang printer'$$) = 1, 'staff reports progress on their side task');
 select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Mulai kerja', 40, 'Dikerjakan')$$) = 1, 'staff reports progress on their task');
 select t.ok((select progress = 40 and status = 'Dikerjakan' from tasks where id = 1), 'task follows the daily update');
-select t.ok(t.affected($$update task_updates set note = 'Mulai mengerjakan', ai_assisted = true where task_id = 1$$) = 1, 'staff saves an AI-assisted note');
-select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Revisi', 60, 'Dikerjakan')
-  on conflict (task_id, date) do update set note = excluded.note, progress = excluded.progress$$) = 1, 'saving again the same day replaces today''s update');
-select t.ok((select count(*) = 1 and max(progress) = 60 from task_updates where task_id = 1), 'still one update for today, now 60%');
-select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Lewat API', 70, 'Dikerjakan')
-  on conflict (task_id, date) do update set task_id = excluded.task_id, note = excluded.note, progress = excluded.progress, status = excluded.status$$) = 1, 'API-style upsert (all columns) works for the assignee');
+select t.refused($$update task_updates set note = 'Diganti' where task_id = 1$$, 'staff rewrites an update they already sent');
+select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Revisi', 60, 'Dikerjakan')$$) = 1, 'a second update the same day');
+select t.ok((select array_agg(note order by id) = array['Mulai kerja', 'Revisi'] from task_updates where task_id = 1) and (select progress = 60 from tasks where id = 1), 'both updates stay, the task follows the newest');
 select t.ok(t.n('select * from public.directory()') = 7, 'staff sees the office directory (names only)');
 select t.ok(t.n($$select * from public.directory() where gender = 'l'$$) = 7, 'directory includes gender (defaults to l)');
 select public.set_my_look('pria-kacamata');
@@ -103,6 +100,7 @@ select t.ok(t.affected($$insert into task_updates (task_id, note, progress, stat
 select t.ok((select progress = 100 and status = 'Selesai' from tasks where id = 4), 'done means 100%');
 select t.refused($$insert into task_updates (task_id, note, progress, status) values (2, 'X', 10, 'Dikerjakan')$$, 'staff reports on someone else''s task');
 select t.refused($$insert into task_updates (task_id, date, note, progress, status) values (1, app.today() - 1, 'X', 10, 'Dikerjakan')$$, 'staff back-dates an update');
+select t.refused($$insert into task_updates (task_id, note, progress, status, created_at) values (1, 'X', 10, 'Dikerjakan', now() - interval '5 hours')$$, 'staff picks the time of an update');
 select t.refused($$insert into task_updates (task_id, note, progress, status) values (1, '  ', 10, 'Dikerjakan')$$, 'empty progress note');
 select t.ok(t.affected($$insert into daily_reports (note) values ('Rapat jam 10')$$) = 1, 'staff sends today''s report');
 select t.refused($$update daily_reports set ai_draft = 'palsu'$$, 'staff writes the AI draft themself');
@@ -184,7 +182,7 @@ select t.refused($$insert into ai_jobs (kind, target, report_id) values ('rapika
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from daily_reports') = 1, 'kadep reads their staff''s report');
-select t.ok(t.n('select * from task_updates') = 3, 'kadep reads their staff''s progress (incl. a side task)');
+select t.ok(t.n('select * from task_updates') = 4, 'kadep reads their staff''s progress (incl. a side task)');
 select t.ok(t.n('select * from task_links') = 2, 'kadep sees their staff''s links and files');
 select t.ok(t.affected($$insert into task_links (task_id, title, url) values (1, 'Catatan kadep', 'http://intranet/doc')$$) = 1, 'kadep attaches a link to their staff''s task');
 reset role; set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
@@ -301,11 +299,12 @@ select t.ok(t.affected($$insert into checkpoints (task_id, title, due) select id
 select t.refused($$update checkpoints set done_at = now()$$, 'staff ticks by editing the row');
 select public.tick_checkpoint(:cp1, true);
 select t.ok((select progress = 50 and status = 'Dikerjakan' from tasks where id = 1), 'ticking 1 of 2 checkpoints = 50%');
-select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Hampir', 90, 'Dikerjakan')
-  on conflict (task_id, date) do update set note = excluded.note, progress = excluded.progress, status = excluded.status$$) = 1
+select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Hampir', 90, 'Dikerjakan')$$) = 1
   and (select progress = 50 from tasks where id = 1), 'a progress update cannot override the checkpoint count');
 select public.tick_checkpoint((select id from checkpoints where title = 'Gedung B'), true);
 select t.ok((select progress = 100 and status = 'Selesai' from tasks where id = 1), 'all checkpoints ticked = done');
+select t.ok(t.affected($$insert into task_updates (task_id, note, progress, status) values (1, 'Susulan', 100, 'Selesai')$$) = 1
+  and (select progress = 100 and status = 'Selesai' from tasks where id = 1), 'an update on a finished task keeps it done');
 select public.tick_checkpoint(:cp1, false);
 select t.ok((select progress = 50 and status = 'Dikerjakan' from tasks where id = 1), 'unticking reopens the task');
 select t.ok(t.affected('delete from checkpoints where task_id = 1') = 0, 'staff cannot remove checkpoints of an assigned task');
@@ -447,6 +446,43 @@ reset role;
 select t.ok(t.n($$select * from activity_logs where action = 'justifikasi_ditulis'$$) = 2, 'justifications are logged');
 select t.refused($$delete from checkpoints where title = 'Telat 1'$$, 'removing a justified checkpoint');
 delete from tasks where title = 'Telat';
+
+-- ------------------------------------------------ justification for an RKA line past its schedule
+insert into plans (title, department_id, plan_start, plan_end, created_by) values
+  ('RKA lewat', 1, app.today() - 60, app.today() - 1, :'kadepA'), ('RKA jalan', 1, app.today() - 60, app.today(), :'kadepA'),
+  ('RKA tanpa jadwal', 1, null, null, :'kadepA');
+\set who :staffA1
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.refused($$insert into justifications (plan_id, note) select id, 'Vendor mundur' from plans where title = 'RKA lewat'$$, 'staff justifies an RKA line');
+\set who :kadepB
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+reset role; select id as lateplan from plans where title = 'RKA lewat' \gset
+set role authenticated;
+select t.refused(format($$insert into justifications (plan_id, note) values (%s, 'Bukan urusanku')$$, :lateplan), 'kadep B justifies a department A RKA line');
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.refused($$insert into justifications (plan_id, note) select id, 'Belum lewat kok' from plans where title = 'RKA jalan'$$, 'justifying an RKA line on its last day');
+select t.refused($$insert into justifications (plan_id, note) select id, 'Belum ada jadwal' from plans where title = 'RKA tanpa jadwal'$$, 'justifying an RKA line without a schedule');
+select t.refused(format($$insert into justifications (plan_id, task_id, note) values (%s, 1, 'Dua sekaligus')$$, :lateplan), 'one justification for a line and a task');
+select t.refused($$insert into justifications (note) values ('Tidak untuk apa pun')$$, 'a justification for nothing');
+select t.ok(t.affected(format($$insert into justifications (plan_id, note) values (%s, 'Vendor mundur')$$, :lateplan)) = 1, 'kadep justifies their late RKA line');
+select t.refused(format($$insert into justifications (plan_id, note) values (%s, 'Alasan kedua')$$, :lateplan), 'a second justification for the same RKA line');
+select t.refused($$update justifications set note = 'Diganti'$$, 'editing an RKA justification');
+select t.refused(format('delete from plans where id = %s', :lateplan), 'removing a justified RKA line');
+\set who :staffA1
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from justifications where plan_id is not null') = 1, 'staff reads the justification of their department''s RKA');
+\set who :kadepB
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n('select * from justifications') = 0, 'kadep B cannot read department A RKA justifications');
+reset role;
+select t.ok(t.n($$select * from activity_logs where action = 'justifikasi_rka' and detail->>'judul' = 'RKA lewat'$$) = 1, 'an RKA justification is logged');
+delete from justifications where plan_id is not null; delete from plans;
 
 -- ------------------------------------------------ anonymous visitor
 reset role; set request.jwt.claim.sub = '';

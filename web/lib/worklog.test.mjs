@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { workRows } from "./worklog.ts";
+import { activity, byDue, history, inPeriod, progressAt, workRows } from "./worklog.ts";
 
 const tasks = [{ id: 1, assignee: "a", title: "Cek iPad", side: false }, { id: 2, assignee: "b", title: "Belajar OMP", side: true }];
 const updates = [
@@ -21,4 +21,45 @@ test("work recap filters combine, dates are inclusive, newest first", () => {
   assert.deepEqual(ids({ kind: "main" }), [2, 1]);
   assert.deepEqual(ids({ q: " BATERAI " }), [2]);
   assert.deepEqual(ids({ q: "ipad" }), [2, 1]);
+});
+
+test("history: a sent update is locked, later files and ticks get their own entry", () => {
+  const u = (id, time, date = "2026-12-23") => ({ id, date, createdAt: `2026-12-23T${time}:00Z` });
+  const f = (id, time) => ({ id, created_at: `2026-12-23T${time}:00Z` });
+  const c = (id, time) => ({ id, created_at: "2026-12-20T01:00:00Z", done_at: time && `2026-12-23T${time}:00Z` });
+  const show = (...a) => history(...a).map((e) => [e.key, ...e.files.map((x) => `f${x.id}`), ...e.ticks.map((x) => `c${x.id}`)].join("+"));
+  const files = [f(1, "07:11"), f(2, "07:24"), f(3, "03:00")];
+  const ticks = [c(1, "07:12"), c(2, "07:25"), c(3, null)];
+  assert.deepEqual(show([u(1, "07:12")], files, ticks), ["c2+c2", "f2+f2", "u1+f1+c1", "f3+f3"]);
+  // A new update takes what was added just before it; the first one stays as it was.
+  assert.deepEqual(show([u(1, "07:12"), u(2, "07:30")], files, ticks), ["u2+f2+c2", "u1+f1+c1", "f3+f3"]);
+  // Entries added for another day (sample data) take nothing.
+  assert.deepEqual(show([u(1, "07:12", "2026-12-21")], [f(1, "07:11")], []), ["f1+f1", "u1"]);
+  assert.equal(progressAt("2026-12-23T07:12:00Z", ticks), 33);
+  assert.equal(progressAt("2026-12-23T07:25:00Z", ticks), 66);
+  assert.equal(progressAt("2026-12-19T07:25:00Z", ticks), undefined);
+});
+
+test("activity counts the assignee's own files and ticks, not the leader's", () => {
+  const at = "2026-12-22T18:00:00Z"; // the 23rd in Jakarta
+  const got = activity([{ id: 1, assignee: "a" }], [{ task: 1, date: "2026-12-20" }],
+    [{ task_id: 1, added_by: "a", created_at: at }, { task_id: 1, added_by: "boss", created_at: at }],
+    [{ task_id: 1, done_by: "a", done_at: at }, { task_id: 1, done_by: "boss", done_at: at }, { task_id: 1, done_by: null, done_at: null }]);
+  assert.deepEqual(got.map((x) => x.date), ["2026-12-20", "2026-12-23", "2026-12-23"]);
+});
+
+test("tasks group by the month or week (Monday to Sunday) of their deadline", () => {
+  const tasks = ["2026-12-20", "9999-12-31", "2026-11-30", "2027-01-03", "2026-12-21", "2026-12-01"].map((due) => ({ due }));
+  const show = (by) => byDue(tasks, by).map((g) => [g.start, ...g.tasks.map((t) => t.due.slice(5))]);
+  assert.deepEqual(show("month"), [["2027-01-01", "01-03"], ["2026-12-01", "12-01", "12-20", "12-21"], ["2026-11-01", "11-30"], ["9999-12-31", "12-31"]]);
+  assert.deepEqual(show("week"), [["2026-12-28", "01-03"], ["2026-12-21", "12-21"], ["2026-12-14", "12-20"], ["2026-11-30", "11-30", "12-01"], ["9999-12-31", "12-31"]]);
+});
+
+test("a chosen year, month or week keeps only deadlines inside it", () => {
+  const dues = ["2025-12-31", "2026-03-31", "2026-12-20", "2026-12-21", "9999-12-31"];
+  const pick = (p) => dues.filter((d) => inPeriod(d, { year: "", month: "", week: "", ...p }));
+  assert.deepEqual(pick({}), dues);
+  assert.deepEqual(pick({ year: "2026" }), ["2026-03-31", "2026-12-20", "2026-12-21"]);
+  assert.deepEqual(pick({ month: "12" }), ["2025-12-31", "2026-12-20", "2026-12-21"]); // not the one without a deadline
+  assert.deepEqual(pick({ year: "2026", month: "12", week: "2026-12-21" }), ["2026-12-21"]);
 });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Plan, PlanTask } from "./plans";
 import { type Absence, type AbsenceKind, type Checkpoint, type DaysOff, type Justification, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
 import { supabase } from "./supabase";
+import { activity } from "./worklog";
 
 export type DailyEntry = { task: number; note: string; progress: number; status: TaskStatus };
 export type RecapDays = 7 | 30 | 90;
@@ -53,7 +54,7 @@ export function useStore() {
       supabase.rpc("directory"),
       supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, plan_id"),
       // shortcut: the API returns at most 1000 rows, so newest first; page through them once the team passes that
-      supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted").order("date", { ascending: false }),
+      supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted, created_at").order("date", { ascending: false }).order("id", { ascending: false }),
       supabase.from("daily_reports").select("id, staff_id, date, note"),
       supabase.from("departments").select("id, name, acting_head").order("id"),
       supabase.from("activity_logs").select("id, actor, subject, action, object_id, detail, created_at").order("created_at", { ascending: false }).limit(300),
@@ -63,9 +64,9 @@ export function useStore() {
       supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }),
       supabase.rpc("target_tasks"),
       supabase.from("plans").select("id, title, description, department_id, plan_start, plan_end").order("plan_start").order("id"),
-      supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by").order("due"),
+      supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by, created_at").order("due"),
       supabase.from("update_comments").select("id, update_id, author, body, created_at").order("id"),
-      supabase.from("justifications").select("id, task_id, checkpoint_id, note, created_at"),
+      supabase.from("justifications").select("id, task_id, checkpoint_id, plan_id, note, created_at"),
     ]);
     const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
@@ -74,7 +75,7 @@ export function useStore() {
       people: (dir.data as Person[]).map((p) =>
         p.role === "kadep" ? { ...p, heads: [p.department_id!, ...(departments.data as Department[]).filter((d) => d.acting_head === p.id && d.id !== p.department_id).map((d) => d.id)] } : p),
       tasks: tasks.data!.map(({ created_by, plan_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, plan: plan_id }) as Task),
-      updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted }) as TaskUpdate),
+      updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted, createdAt: u.created_at }) as TaskUpdate),
       reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note })),
       departments: departments.data as Department[],
       logs: logs.data as LogEntry[],
@@ -110,6 +111,7 @@ export function useStore() {
     people: data?.people ?? [],
     tasks: data?.tasks ?? [],
     updates: data?.updates ?? [],
+    activity: data ? activity(data.tasks, data.updates, data.links, data.checkpoints) : [],
     reports: data?.reports ?? [],
     departments: data?.departments ?? [],
     logs: data?.logs ?? [],
@@ -148,6 +150,7 @@ export function useStore() {
     removeComment: (id: number) => run(supabase.from("update_comments").delete().eq("id", id)),
     // Required before late work counts as done; the database refuses it otherwise.
     justify: (task_id: number, checkpoint_id: number | null, note: string) => run(supabase.from("justifications").insert({ task_id, checkpoint_id, note })),
+    justifyPlan: (plan_id: number, note: string) => run(supabase.from("justifications").insert({ plan_id, note })),
     tickCheckpoint: (id: number, done: boolean) => run(supabase.rpc("tick_checkpoint", { checkpoint_id: id, done })),
     // Work nobody assigned: the member adds it for themself, without a deadline. Returns the new task id.
     addSideTask: async (title: string, me: string): Promise<{ error: string | null; id?: number }> => {
@@ -158,13 +161,16 @@ export function useStore() {
     },
     // RLS lets only the kadiv, or the kadep of the assignee's department, change it.
     setSchedule: (id: number, start_date: string, due: string) => run(supabase.from("tasks").update({ start_date, due }).eq("id", id)),
-    // Today's progress on one task (saving again replaces today's).
+    // Progress on one task; every save is its own entry in the history.
     saveUpdate: async (entry: DailyEntry) => {
       const e = normalize(entry);
-      const u = await supabase.from("task_updates").upsert({ task_id: e.task, note: e.note, progress: e.progress, status: e.status }, { onConflict: "task_id,date" });
-      if (u.error) return friendly(u.error);
-      // Make sure today's report row exists (leaders see who reported); keeps it if it is already there.
-      return run(supabase.from("daily_reports").upsert({ note: "" }, { onConflict: "staff_id,date", ignoreDuplicates: true }));
+      // Today's report row first (leaders see who reported; an existing one is kept). The update goes last,
+      // so an error always means it was not saved and trying again cannot store it twice.
+      const r = await supabase.from("daily_reports").upsert({ note: "" }, { onConflict: "staff_id,date", ignoreDuplicates: true });
+      if (r.error) return friendly(r.error);
+      const u = await supabase.from("task_updates").insert({ task_id: e.task, note: e.note, progress: e.progress, status: e.status });
+      if (u.error?.code === "23505") return "Update belum tersimpan: database masih memakai aturan lama, 1 update per tugas per hari. Admin perlu menjalankan 20261223010000_every_update_kept.sql di Supabase.";
+      return u.error ? friendly(u.error) : after(null);
     },
     // RLS: the assignee or their leader; only http(s) links are accepted.
     addLink: (task_id: number, title: string, url: string) => run(supabase.from("task_links").insert({ task_id, title, url })),

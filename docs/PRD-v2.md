@@ -112,7 +112,7 @@ Yang **tidak dipakai lagi** dari v1: backend FastAPI, SQLite, orchestrator Manag
 - `departments` — id, nama.
 - `profiles` — id (= akun login), nama, peran (`kadiv`/`kadep`/`staff`), department_id (kosong untuk Kadiv), aktif, posisi meja.
 - `tasks` — id, judul, deskripsi, assigned_to, created_by, tenggat, status, dibuat/diubah.
-- `task_updates` — id, task_id, tanggal, catatan, progres, status (satu per tugas per hari).
+- `task_updates` — id, task_id, tanggal, catatan, progres, status, jam kirim (boleh beberapa per hari sejak 23 Des 2026, §12.12).
 - `daily_reports` — id, staff_id, tanggal, catatan umum, draft AI, isi final, dikirim_pada (satu per staff per hari).
 - `ai_jobs` — id, jenis (`rapikan_laporan`/`rekap_anggota`), diminta_oleh, target_staff, periode, status, hasil, error, model, waktu diminta/mulai/selesai.
 - `activity_logs` — id, pelaku, aksi, objek, waktu.
@@ -202,6 +202,7 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Bagian atas: **"Perlu perhatian"**, yaitu tugas lewat tenggat, tanpa laporan 2 hari kerja, Terkendala, atau checkpoint terlewat. Pimpinan langsung tahu harus menanyakan apa ke siapa.
 - Bisa dilihat **per anggota** (baris per orang, tugasnya di dalam) atau **per target** (progres target = gabungan tugasnya).
 - Klik tugas → detail: checkpoint, riwayat laporan, lampiran, tenggat.
+- **Dikelompokkan per bulan atau per minggu** [DECIDED 23 Des 2026] menurut **tenggat** tugas (minggu = Senin–Minggu), periode terbaru di atas, "Tanpa tenggat" paling bawah. Judul periode memuat jumlah selesai dan lewat tenggat (dari semua status, mengikuti filter anggota). Periode berjalan dan yang punya tugas lewat tenggat langsung terbuka; sisanya dibuka dengan klik. Ada pilihan **tahun, bulan, dan minggu** (minggu hanya di "Per minggu"), masing-masing dengan "Semua"; tugas tanpa tenggat hanya tampil saat semuanya "Semua". **Tugas Saya** (staff) memakai kelompok yang sama; di tab Aktif semua periode terbuka dan tenggat terdekat di atas, supaya pekerjaan mendesak tidak tersembunyi.
 
 ## 12.6 Laporan Tim jadi galeri kartu anggota
 - Grid **kartu ala ID card**: foto/inisial, nama, jabatan, departemen, jumlah tugas aktif, status hari ini (sudah/belum lapor), dan 2–3 angka singkat (tepat waktu %, kedisiplinan lapor %).
@@ -242,7 +243,8 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Update di hari libur/izin tetap boleh. Tenggat yang jatuh di hari libur tidak digeser otomatis. Tidak ada izin setengah hari.
 
 ## 12.12 Update progres tidak wajib harian [DECIDED 12 Des 2026]
-- Yang dipantau **tenggat**, bukan laporan harian. Staff tetap bisa update progres per tugas kapan saja (maks. satu per tugas per hari, tidak bisa mundur tanggal); kumpulannya jadi **riwayat pengerjaan** yang dilihat atasan.
+- Yang dipantau **tenggat**, bukan laporan harian. Staff tetap bisa update progres per tugas kapan saja (boleh beberapa kali sehari, tidak bisa mundur tanggal); kumpulannya jadi **riwayat pengerjaan** yang dilihat atasan.
+- **Riwayat per update** [DECIDED 23 Des 2026]: tiap simpan jadi entri sendiri dengan hari, jam, dan tanggal; tidak menimpa update sebelumnya dan tidak bisa diubah setelah dikirim (ditegakkan di database). Klik satu update = pop up berisi catatan, lampiran, checkpoint yang dicentang, dan komentar update itu. **Update yang sudah dikirim terkunci**: file dan centang yang datang sesudahnya jadi entri baru dengan jamnya sendiri, tidak masuk ke update lama. File/centang maksimal 15 menit sebelum update disimpan dianggap bagian dari update itu. Di halaman update staff riwayat tampil mendatar (kiri ke kanan dari yang paling awal, bisa digeser, terbuka di yang terbaru), di antara kartu tugas dan Lampiran. Tombol "+ Update baru" ada di kartu tugas (juga yang sudah selesai), di riwayat, dan di pop up update. Centang dan lampiran staff juga dihitung sebagai aktivitas (tanda "Update hari ini" dan "hari kerja tanpa update"). Tanggal selesai tugas ber-checkpoint = centang terakhir, jadi update susulan tidak menggeser KPI. Arahan pimpinan tetap hanya di Lampiran.
 - Dihapus: "Belum lapor hari ini", "Bolong X hari", banner "belum dilaporkan", daftar "Belum lapor" di Ringkasan, KPI "rajin lapor", bagian "Tidak lapor" di rekap AI.
 - Pengingat: lewat tenggat, tenggat ≤2 hari, Terkendala.
 - Sinyal lunak untuk atasan: tugas belum selesai yang **tidak ada update ≥5 hari kerja** (akhir pekan, hari libur, izin yang disetujui tidak dihitung). Hanya tanda, bukan pelanggaran.
@@ -266,6 +268,7 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - **RKA = tugas inti** [DECIDED 17 Des 2026, menggantikan lapisan "Tugas inti"/"Target" §12.3]: satu uraian kegiatan RKA (`plans`) = satu tugas inti departemen. Persentasenya = rata-rata progres tugas anggota di bawahnya, tanpa bobot. Persentase departemen = rata-rata RKA yang sudah dibuat tugas. Tabel `targets` dibiarkan, tetapi tidak dipakai aplikasi lagi.
 - **Tanggal mulai dan tenggat ditetapkan Kadep/Kadiv** per tugas, **sekali saja** [DECIDED 18 Des 2026]: setelah pop up peringatan, keduanya terkunci untuk siapa pun (ditegakkan di database) supaya KPI tidak bisa diubah-ubah. Tugas sampingan boleh diberi tenggat satu kali.
 - **Justifikasi keterlambatan** [DECIDED 18 Des 2026]: checkpoint yang dicentang lewat tanggalnya, atau tugas yang diselesaikan lewat tenggat, wajib diberi alasan dulu oleh staff atau atasannya (ditegakkan di database). Satu justifikasi per checkpoint/tugas, terkunci setelah dikirim, tercatat di log. Tidak ada terima/tolak: pekerjaannya tetap dihitung telat di KPI, justifikasi hanya keterangan.
+- **Kolom Justifikasi di RKA** [DECIDED 23 Des 2026]: RKA yang lewat akhir jadwalnya (belum selesai, belum dibuat tugas, atau selesai sesudahnya) ditandai "Lewat jadwal" dan perlu alasan dari Kadep departemennya atau Kadiv. Satu per RKA, terkunci setelah dikirim, tercatat di log (`justifikasi_rka`), terbaca oleh anggota departemen di tabel Roadmap. Tidak memblokir pekerjaan dan tidak mengubah KPI.
 - **Tugas tidak boleh mulai sebelum jadwal RKA-nya** [DECIDED 18 Des 2026] (ditegakkan di database). Tenggat boleh melewati akhir jadwal RKA; telat tetap dinilai dari tenggat tugas. Ketepatan waktu dinilai dari tenggat itu; jadwal RKA hanya pedoman dan tidak dipakai menilai. Penetapan tercatat di log.
 - Tahap: 1) tugas inti + tanggal mulai (jadi); 2) ruangan 3D per departemen yang bisa diklik (jadi); 3) import RKA dari Excel (jadi); 4) riwayat per RKA (belum dimulai).
 - **Ruangan:** tiap departemen punya ruangan bersekat berisi staffnya; Kadep punya ruang sendiri di sebelah ruang Kadiv; klik lantai atau tombol ruangan = RKA per tahun, persentase, dan tugas anggotanya. Ruang Kadiv = RKA semua departemen, hanya untuk Kadiv. Staff juga melihat RKA departemennya di Beranda (tanpa 3D).

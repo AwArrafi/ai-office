@@ -4,14 +4,15 @@
 import { Fragment, useState } from "react";
 import type { View } from "@/app/page";
 import { leads, ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, ROLE_LABEL, type Role, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, lastUpdateOf, QUIET_LIMIT, quietDays, reportLines, today, visiblePeople } from "@/lib/mock";
-import { daysBetween, kpi } from "@/lib/kpi";
+import { daysBetween, doneDate, kpi } from "@/lib/kpi";
 import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
-import { confirmSchedule, AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody } from "./ui";
+import { confirmSchedule, AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody } from "./ui";
 import { TaskLinks } from "./TaskLinks";
+import { PeriodFilter, PeriodHead, usePeriods } from "./Periods";
 import { PlanSelect, PlansPanel } from "./Plans";
 import { CheckpointChip, CheckpointFields, Checkpoints, readySteps, type Step, TaskJustification } from "./Checkpoints";
-import { Comments } from "./Comments";
+import { Timeline } from "./Timeline";
 import { WorkRecap } from "./WorkRecap";
 import { AbsenceCard, AbsenceRequests, HolidayCalendar } from "./DaysOff";
 
@@ -27,7 +28,7 @@ export function LeadHome({ store, viewer, go }: Props) {
   const open = store.tasks.filter((t) => ids.has(t.assignee) && t.status !== "Selesai");
   const late = open.filter((t) => t.due < today);
   const stuck = open.filter((t) => t.status === "Terkendala");
-  const attention = open.filter((t) => t.due < today || t.status === "Terkendala" || quietDays(t, store.updates, store.off) >= QUIET_LIMIT);
+  const attention = open.filter((t) => t.due < today || t.status === "Terkendala" || quietDays(t, store.activity, store.off) >= QUIET_LIMIT);
   const staff = team.filter((p) => p.role === "staff");
   const reports = store.reports.filter((r) => r.date === today && staff.some((p) => p.id === r.person));
   const load = team.map((p) => ({ p, n: open.filter((t) => t.assignee === p.id).length })).sort((a, b) => b.n - a.n);
@@ -100,7 +101,7 @@ export function LeadHome({ store, viewer, go }: Props) {
                     <div className="truncate text-sm font-semibold">{t.title}</div>
                     <div className="text-xs text-slate-700">{nameOf(store, t.assignee)} · <Due due={t.due} done={false} /></div>
                   </div>
-                  {quietDays(t, store.updates, store.off) >= QUIET_LIMIT && <Chip tone="amber">{quietDays(t, store.updates, store.off)} hari tanpa update</Chip>}
+                  {quietDays(t, store.activity, store.off) >= QUIET_LIMIT && <Chip tone="amber">{quietDays(t, store.activity, store.off)} hari tanpa update</Chip>}
                   <StatusPill status={t.status} />
                 </li>
               ))}
@@ -151,15 +152,10 @@ export function LeadHome({ store, viewer, go }: Props) {
 
 function TeamProgress({ store, ids, className }: { store: Store; ids: Set<string>; className: string }) {
   const [range, setRange] = useState<"7" | "14" | "30">("14");
-  // A task counts on the day its daily update first said "Selesai".
-  const teamTasks = new Set(store.tasks.filter((t) => ids.has(t.assignee)).map((t) => t.id));
-  const doneOn = new Map<number, string>();
-  for (const u of [...store.updates].sort((a, b) => a.date.localeCompare(b.date))) {
-    if (u.status === "Selesai" && teamTasks.has(u.task) && !doneOn.has(u.task)) doneOn.set(u.task, u.date);
-  }
+  const doneOn = store.tasks.filter((t) => ids.has(t.assignee)).map((t) => doneDate(t.id, store.updates, store.checkpoints));
   const days = Array.from({ length: Number(range) }, (_, i) => {
     const date = inDays(i + 1 - Number(range));
-    return { date, done: [...doneOn.values()].filter((d) => d === date).length };
+    return { date, done: doneOn.filter((d) => d === date).length };
   });
   const total = days.reduce((a, d) => a + d.done, 0);
   const max = Math.max(1, ...days.map((d) => d.done));
@@ -212,11 +208,9 @@ export function TeamTasks({ store, viewer }: Props) {
   const [showForm, setShowForm] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [view, setView] = useState<"plans" | "tasks">("tasks");
-  const shown = store.tasks
-    .filter((t) => ids.has(t.assignee))
-    .filter((t) => who === "all" || t.assignee === who)
-    .filter((t) => (status === "all" ? true : status === "open" ? t.status !== "Selesai" : t.status === status))
-    .sort((a, b) => a.due.localeCompare(b.due));
+  const all = store.tasks.filter((t) => ids.has(t.assignee) && (who === "all" || t.assignee === who));
+  const shown = all.filter((t) => (status === "all" ? true : status === "open" ? t.status !== "Selesai" : t.status === status));
+  const { by, periods, total, toggle, filter } = usePeriods(shown, all);
 
   return (
     <>
@@ -230,7 +224,7 @@ export function TeamTasks({ store, viewer }: Props) {
       {view === "plans" ? <PlansPanel store={store} viewer={viewer} team={team} /> : <>
       {showForm && <NewTask store={store} team={team} onDone={() => setShowForm(false)} />}
 
-      <div className="mb-3 grid gap-2 sm:grid-cols-[220px_200px]">
+      <div className="mb-3 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44">
         <select value={who} onChange={(e) => setWho(e.target.value)} className={selectCls} aria-label="Filter anggota">
           <option value="all">Semua anggota</option>
           {team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -240,10 +234,14 @@ export function TeamTasks({ store, viewer }: Props) {
           <option value="all">Semua status</option>
           {STATUSES.map((s) => <option key={s}>{s}</option>)}
         </select>
+        <PeriodFilter {...filter} />
       </div>
 
-      {shown.length === 0 ? (
-        <Empty>Tidak ada tugas yang cocok.</Empty>
+      {periods.length === 0 ? (
+        <Empty>
+          Tidak ada tugas yang cocok.
+          {total > 0 && <> Ada {total} tugas dengan status lain. <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => setStatus("all")}>Tampilkan semua status</button></>}
+        </Empty>
       ) : (
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
@@ -257,8 +255,14 @@ export function TeamTasks({ store, viewer }: Props) {
                 <th className="px-4 py-2.5 font-medium">Tenggat</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200/60">
-              {shown.map((t) => (
+            {periods.map((g) => (
+            <tbody key={g.start} className="divide-y divide-slate-200/60 border-b border-slate-200">
+              <tr>
+                <th colSpan={6} scope="colgroup" className="p-0 font-normal">
+                  <PeriodHead period={g} by={by} onToggle={() => toggle(g)} />
+                </th>
+              </tr>
+              {g.open && g.tasks.map((t) => (
                 <Fragment key={t.id}>
                   <tr className="cursor-pointer transition hover:bg-white/40" onClick={() => setOpenId(openId === t.id ? null : t.id)}>
                     <td className="px-4 py-3 font-medium">
@@ -272,7 +276,7 @@ export function TeamTasks({ store, viewer }: Props) {
                     <td className="px-4 py-3 text-slate-700">{nameOf(store, t.assignee)}</td>
                     <td className="px-4 py-3"><StatusPill status={t.status} /></td>
                     <td className="px-4 py-3"><Progress value={t.progress} /></td>
-                    <td className="px-4 py-3"><UpdateBadge task={t} updates={store.updates} off={store.off} /></td>
+                    <td className="px-4 py-3"><UpdateBadge task={t} updates={store.activity} off={store.off} /></td>
                     <td className="px-4 py-3"><Due due={t.due} done={t.status === "Selesai"} /></td>
                   </tr>
                   {openId === t.id && (
@@ -296,7 +300,7 @@ export function TeamTasks({ store, viewer }: Props) {
                             <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
                               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat update</h3>
                               <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
-                              <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={viewer.id} />}</Timeline>
+                              <Timeline store={store} task={t.id} me={viewer.id} />
                             </section>
                           </div>
                           <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
@@ -310,6 +314,7 @@ export function TeamTasks({ store, viewer }: Props) {
                 </Fragment>
               ))}
             </tbody>
+            ))}
           </table>
         </Card>
       )}
@@ -448,7 +453,7 @@ export function TeamReports({ store, viewer }: Props) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {team.map((p) => {
             const k = kpi(p.id, store.tasks, store.updates, from, today, store.checkpoints);
-            const last = lastUpdateOf(p.id, store.tasks, store.updates);
+            const last = lastUpdateOf(p.id, store.tasks, store.activity);
             const off = dayOff(p.id, date, store.off);
             const dept = store.departments.find((d) => d.id === p.department_id)?.name;
             return (
@@ -534,7 +539,7 @@ function TaskDetail({ store, task: t, viewer }: { store: Store; task: Task; view
           <section className={panel}>
             <h3 className={heading}>Riwayat update</h3>
             <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
-            <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={viewer.id} />}</Timeline>
+            <Timeline store={store} task={t.id} me={viewer.id} />
           </section>
           {store.checkpoints.some((c) => c.task_id === t.id) && (
             <section className={panel}>
@@ -983,6 +988,7 @@ const ACTION: Record<string, (e: LogEntry, who: string, title: string) => LogRow
   checkpoint_dihapus: (e, _w, title) => ["red", "Hapus checkpoint", title, String(e.detail.judul)],
   checkpoint_selesai: (e, _w, title) => ["green", "Centang checkpoint", title, String(e.detail.judul)],
   justifikasi_ditulis: (e, _w, title) => ["red", "Justifikasi telat", title, `${e.detail.checkpoint ? `${e.detail.checkpoint}: ` : ""}${e.detail.alasan}`],
+  justifikasi_rka: (e) => ["red", "Justifikasi RKA", String(e.detail.judul), String(e.detail.alasan)],
   checkpoint_dibatalkan: (e, _w, title) => ["amber", "Batal centang", title, String(e.detail.judul)],
   komentar_ditambah: (e, _w, title) => ["blue", "Komentar", title, String(e.detail.judul)],
   komentar_dihapus: (e, _w, title) => ["red", "Hapus komentar", title, String(e.detail.judul)],

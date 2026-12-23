@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { DAY, type DaysOff, type DeskState, dayOff, NO_DUE, type Person, STATE_LABEL, type Task, type TaskStatus, type TaskUpdate, QUIET_LIMIT, quietDays, today } from "@/lib/mock";
+import { type Activity, DAY, type DaysOff, type DeskState, dayOff, NO_DUE, type Person, STATE_LABEL, type Task, type TaskStatus, QUIET_LIMIT, quietDays, today } from "@/lib/mock";
 import { type Look, lookOf } from "@/lib/look";
 
 export const DOT: Record<DeskState, string> = { late: "bg-red-500", soon: "bg-amber-500", ok: "bg-emerald-500" };
@@ -196,7 +196,7 @@ export function AiBadge({ label }: { label: string }) {
 }
 
 // Last update of one task, and a soft signal when an unfinished task has been quiet for a while (PRD v2 §12.12).
-export function UpdateBadge({ task, updates, off }: { task: Task; updates: TaskUpdate[]; off: DaysOff }) {
+export function UpdateBadge({ task, updates, off }: { task: Task; updates: Activity[]; off: DaysOff }) {
   if (task.status === "Selesai") return null;
   const last = updates.filter((u) => u.task === task.id).map((u) => u.date).sort().at(-1);
   const quiet = quietDays(task, updates, off);
@@ -207,29 +207,6 @@ export function UpdateBadge({ task, updates, off }: { task: Task; updates: TaskU
       {free && free !== "Akhir pekan" && <Chip tone="gray">{free}</Chip>}
       {quiet >= QUIET_LIMIT && <Chip tone="amber">{quiet} hari kerja tanpa update</Chip>}
     </span>
-  );
-}
-
-// Day-by-day history of a task, newest first. children renders below each update (its comments).
-export function Timeline({ taskId, updates, children }: { taskId: number; updates: TaskUpdate[]; children?: (u: TaskUpdate) => ReactNode }) {
-  const mine = updates.filter((u) => u.task === taskId).sort((a, b) => b.date.localeCompare(a.date));
-  if (mine.length === 0) return <p className="text-sm text-slate-700">Belum ada laporan untuk tugas ini.</p>;
-  return (
-    <ol className="relative space-y-3 border-l-2 border-sky-200 pl-4">
-      {mine.map((u) => (
-        <li key={u.id} className="relative">
-          <span className="absolute -left-[23px] top-1 h-3 w-3 rounded-full border-2 border-white bg-sky-500 shadow" aria-hidden />
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
-            <span className="font-semibold text-blue-950">{u.date === today ? "Hari ini" : fmtDate(u.date)}</span>
-            <StatusPill status={u.status} />
-            <span className="tabular-nums">{u.progress}%</span>
-            {u.aiAssisted && <AiBadge label="Kalimat dibantu AI" />}
-          </div>
-          <div className="mt-0.5 text-sm text-slate-700"><LongText text={u.note} /></div>
-          {children?.(u)}
-        </li>
-      ))}
-    </ol>
   );
 }
 

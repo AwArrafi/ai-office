@@ -20,6 +20,51 @@ export const isDirection = (store: Store, l: TaskLink) => {
   return !!t && l.added_by !== t.assignee && !!role && role !== "staff";
 };
 
+// Attachment cards; a stored file opens in the preview.
+export function LinkCards({ store, links, canRemove, onRemove }: { store: Store; links: TaskLink[]; canRemove?: (l: TaskLink) => boolean; onRemove?: (l: TaskLink) => void }) {
+  const [preview, setPreview] = useState<TaskLink | null>(null);
+  const name = (id: string) => store.people.find((p) => p.id === id)?.name ?? "—";
+  return (
+    <div className="@container text-sm">
+      {preview && (
+        <FilePreview
+          key={preview.id}
+          name={preview.title}
+          getBlob={() => store.fileBlob(preview.file_path!)}
+          onDownload={async () => {
+            const u = await store.fileUrl(preview.file_path!);
+            if (u) window.location.assign(u);
+          }}
+          onClose={() => setPreview(null)}
+        />
+      )}
+      <ul className="grid gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
+        {links.map((l) => (
+          <li key={l.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+            <span aria-hidden className="text-xl leading-none">{l.file_path ? icon(l.title) : "🔗"}</span>
+            <div className="min-w-0 flex-1">
+              {l.file_path ? (
+                <button type="button" onClick={() => setPreview(l)} className="wrap-anywhere text-left font-medium text-blue-700 hover:underline">{l.title}</button>
+              ) : (
+                <a href={l.url!} target="_blank" rel="noopener noreferrer" className="wrap-anywhere font-medium text-blue-700 hover:underline">{l.title}</a>
+              )}
+              <div className="text-xs text-slate-600">
+                {name(l.added_by)} · {new Date(l.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{l.size ? ` · ${kb(l.size)}` : " · link"}
+                {l.file_path && <> · <button type="button" className="text-blue-700 hover:underline" onClick={() => setPreview(l)}>Lihat</button></>}
+              </div>
+            </div>
+            {canRemove?.(l) && (
+              <button type="button" className="shrink-0 text-xs text-slate-600 hover:text-red-700" aria-label={`Hapus lampiran ${l.title}`} onClick={() => onRemove?.(l)}>
+                Hapus
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // Links (Drive, OneDrive, etc.) and uploaded files attached to a task. Who may add or remove them is decided by RLS;
 // `leader` only decides whether the remove button shows on links someone else added.
 // A picked file is shown first and only uploaded after "Unggah"; a stored file opens in the same preview.
@@ -34,10 +79,8 @@ export function TaskLinks({ store, task, me, leader = false }: { store: Store; t
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<TaskLink | null>(null);
   const [picked, setPicked] = useState<File | null>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const name = (id: string) => store.people.find((p) => p.id === id)?.name ?? "—";
 
   const pick = (file: File | undefined) => {
     if (picker.current) picker.current.value = "";
@@ -72,18 +115,6 @@ export function TaskLinks({ store, task, me, leader = false }: { store: Store; t
 
   return (
     <div className="space-y-3 text-sm">
-      {preview && (
-        <FilePreview
-          key={preview.id}
-          name={preview.title}
-          getBlob={() => store.fileBlob(preview.file_path!)}
-          onDownload={async () => {
-            const u = await store.fileUrl(preview.file_path!);
-            if (u) window.location.assign(u);
-          }}
-          onClose={() => setPreview(null)}
-        />
-      )}
       {picked && (
         <FilePreview
           key={`${picked.name}-${picked.lastModified}`}
@@ -97,32 +128,10 @@ export function TaskLinks({ store, task, me, leader = false }: { store: Store; t
 
       {links.length === 0 && <p className="text-xs text-slate-600">Belum ada lampiran.</p>}
       {groups.filter((g) => g.links.length).map((g) => (
-        <section key={g.title} className={`@container rounded-xl border p-3 ${g.box}`}>
+        <section key={g.title} className={`rounded-xl border p-3 ${g.box}`}>
           <h4 className="text-sm font-semibold text-blue-950">{g.title} ({g.links.length})</h4>
           <p className="mb-2 text-xs text-slate-700">{g.hint}</p>
-          <ul className="grid gap-2 @lg:grid-cols-2 @4xl:grid-cols-3">
-            {g.links.map((l) => (
-              <li key={l.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                <span aria-hidden className="text-xl leading-none">{l.file_path ? icon(l.title) : "🔗"}</span>
-                <div className="min-w-0 flex-1">
-                  {l.file_path ? (
-                    <button type="button" onClick={() => setPreview(l)} className="wrap-anywhere text-left font-medium text-blue-700 hover:underline">{l.title}</button>
-                  ) : (
-                    <a href={l.url!} target="_blank" rel="noopener noreferrer" className="wrap-anywhere font-medium text-blue-700 hover:underline">{l.title}</a>
-                  )}
-                  <div className="text-xs text-slate-600">
-                    {name(l.added_by)} · {new Date(l.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{l.size ? ` · ${kb(l.size)}` : " · link"}
-                    {l.file_path && <> · <button type="button" className="text-blue-700 hover:underline" onClick={() => setPreview(l)}>Lihat</button></>}
-                  </div>
-                </div>
-                {(leader || l.added_by === me) && (
-                  <button type="button" className="shrink-0 text-xs text-slate-600 hover:text-red-700" aria-label={`Hapus lampiran ${l.title}`} onClick={() => remove(l)}>
-                    Hapus
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+          <LinkCards store={store} links={g.links} canRemove={(l) => leader || l.added_by === me} onRemove={remove} />
         </section>
       ))}
 

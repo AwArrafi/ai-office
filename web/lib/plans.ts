@@ -18,6 +18,14 @@ export const rkaPct = (rows: PlanRow[]) => {
   return started.length ? Math.round(started.reduce((n, r) => n + r.progress, 0) / started.length) : null;
 };
 
+// Past its RKA schedule: still open (or never started) after the last day, or finished after it. Needs a justification;
+// it does not touch the KPI. doneOn: the day a task was finished, when known.
+export function pastSchedule(plan: Plan, tasks: Pick<PlanTask, "id" | "status">[], doneOn: (task: number) => string | undefined, today: string): boolean {
+  if (!plan.plan_end) return false;
+  const open = !tasks.length || tasks.some((t) => t.status !== "Selesai");
+  return open ? today > plan.plan_end : tasks.some((t) => (doneOn(t.id) ?? "") > plan.plan_end!);
+}
+
 // Plans that touch the year by their RKA schedule or their real dates; plans without any date are always listed.
 export function planRows(plans: Plan[], subs: PlanTask[], year: number, today: string): PlanRow[] {
   const from = `${year}-01-01`, to = `${year}-12-31`;

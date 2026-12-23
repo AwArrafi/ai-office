@@ -104,7 +104,7 @@ function Detail({ store, person, full, away, onClose }: { store: Store; person: 
                     <Due due={t.due} done={t.status === "Selesai"} />
                   </div>
                   <Progress value={t.progress} />
-                  <UpdateBadge task={t} updates={store.updates} off={store.off} />
+                  <UpdateBadge task={t} updates={store.activity} off={store.off} />
                 </li>
               ))}
             </ul>

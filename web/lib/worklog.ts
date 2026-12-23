@@ -1,5 +1,7 @@
 // Work recap: which progress updates match the filters. Pure, so it can be tested without the UI.
-import type { Task, TaskStatus, TaskUpdate } from "./mock.ts";
+import { jakartaDate } from "./kpi.ts";
+import { type Activity, addDays, type Checkpoint, NO_DUE, type Task, type TaskStatus, type TaskUpdate } from "./mock.ts";
+import type { TaskLink } from "./store.ts";
 
 export type WorkFilter = { from: string; to: string; who: string; status: TaskStatus | "all"; kind: "all" | "main" | "side"; q: string };
 export type WorkRow = { u: TaskUpdate; t: Task };
@@ -18,3 +20,66 @@ export function workRows(tasks: Task[], updates: TaskUpdate[], f: WorkFilter): W
       (!q || `${t.title} ${u.note}`.toLowerCase().includes(q)))
     .sort((a, b) => b.u.date.localeCompare(a.u.date) || b.u.id - a.u.id);
 }
+
+// One entry in a task's history: a sent update, or a file or tick on its own.
+export type Entry = { key: string; day: string; at: string; u?: TaskUpdate; files: TaskLink[]; ticks: Checkpoint[] };
+// Files and ticks saved at most this long before an update are part of it (same sitting).
+const SITTING = 15 * 60_000;
+
+// Newest first. Nothing added after an update ever joins it: it gets its own entry above.
+export function history(updates: TaskUpdate[], files: TaskLink[], checkpoints: Checkpoint[]): Entry[] {
+  const notes: Entry[] = updates.map((u) => ({ key: `u${u.id}`, day: u.date, at: u.createdAt, u, files: [], ticks: [] }));
+  const own: Entry[] = [];
+  const home = (key: string, at: string) => {
+    const wait = (n: Entry) => Date.parse(n.at) - Date.parse(at);
+    const note = notes.filter((n) => jakartaDate(n.at) === n.day && wait(n) >= 0 && wait(n) <= SITTING).sort((a, b) => wait(a) - wait(b))[0];
+    if (note) return note;
+    const entry: Entry = { key, day: jakartaDate(at), at, files: [], ticks: [] };
+    own.push(entry);
+    return entry;
+  };
+  for (const f of files) home(`f${f.id}`, f.created_at).files.push(f);
+  for (const c of checkpoints) if (c.done_at) home(`c${c.id}`, c.done_at).ticks.push(c);
+  return [...notes, ...own].sort((a, b) => b.day.localeCompare(a.day) || Date.parse(b.at) - Date.parse(a.at) || (b.u?.id ?? 0) - (a.u?.id ?? 0));
+}
+
+// Progress of a task with checkpoints at a moment; undefined when it had none yet.
+export function progressAt(at: string, checkpoints: Checkpoint[]): number | undefined {
+  const by = (ts: string | null) => ts !== null && Date.parse(ts) <= Date.parse(at);
+  const total = checkpoints.filter((c) => by(c.created_at)).length;
+  return total ? Math.floor((checkpoints.filter((c) => by(c.done_at)).length * 100) / total) : undefined;
+}
+
+// Days the assignee worked on a task: written updates, their own files and links, and their ticks.
+export function activity(tasks: Task[], updates: TaskUpdate[], links: TaskLink[], checkpoints: Checkpoint[]): Activity[] {
+  const who = new Map(tasks.map((t) => [t.id, t.assignee]));
+  return [
+    ...updates,
+    ...links.filter((l) => l.added_by === who.get(l.task_id)).map((l) => ({ task: l.task_id, date: jakartaDate(l.created_at) })),
+    ...checkpoints.filter((c) => c.done_at && c.done_by === who.get(c.task_id)).map((c) => ({ task: c.task_id, date: jakartaDate(c.done_at!) })),
+  ];
+}
+
+export type Span = "month" | "week";
+// First day of the month or week (Monday) a deadline falls in; NO_DUE stays as it is.
+export const spanOf = (due: string, by: Span) =>
+  due === NO_DUE ? NO_DUE : by === "month" ? `${due.slice(0, 7)}-01` : addDays(due, -((new Date(`${due}T00:00:00Z`).getUTCDay() + 6) % 7));
+
+// Tasks per month or week of their deadline: latest period first, those without a deadline last.
+export function byDue<T extends Pick<Task, "due">>(tasks: T[], by: Span): { start: string; tasks: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const t of [...tasks].sort((a, b) => a.due.localeCompare(b.due))) {
+    const start = spanOf(t.due, by);
+    groups.set(start, [...(groups.get(start) ?? []), t]);
+  }
+  return [...groups].map(([start, list]) => ({ start, tasks: list }))
+    .sort((a, b) => Number(a.start === NO_DUE) - Number(b.start === NO_DUE) || b.start.localeCompare(a.start));
+}
+
+// "" means every year, month ("01".."12") or week (its Monday).
+export type PeriodPick = { year: string; month: string; week: string };
+// Whether a deadline falls in the chosen period; without a deadline only when nothing is chosen.
+export const inPeriod = (due: string, p: PeriodPick) =>
+  due === NO_DUE
+    ? !p.year && !p.month && !p.week
+    : (!p.year || due.slice(0, 4) === p.year) && (!p.month || due.slice(5, 7) === p.month) && (!p.week || spanOf(due, "week") === p.week);

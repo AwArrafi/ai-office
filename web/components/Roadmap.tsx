@@ -145,10 +145,10 @@ function Sheet({ store, groups }: { store: Store; groups: Group[] }) {
   const span = (a: string | null, b: string | null) => (a ? `${fmtDate(a)} – ${b ? fmtDate(b) : "tanpa tenggat"}` : "–");
   const lines = groups.flatMap((g) => g.rows.map((r) => ({ r, dept: g.name })));
   return (
-    <table className={`${gridCls} min-w-[920px]`}>
+    <table className={`${gridCls} min-w-[1100px]`}>
       <thead>
         <tr>
-          {["No", "Departemen", "Uraian kegiatan", "Jadwal RKA", "Pelaksana", "Pelaksanaan", "Progres", "Status"].map((h) => (
+          {["No", "Departemen", "Uraian kegiatan", "Jadwal RKA", "Pelaksana", "Pelaksanaan", "Progres", "Status", "Justifikasi"].map((h) => (
             <th key={h} className={headCls}>{h}</th>
           ))}
         </tr>
@@ -164,6 +164,7 @@ function Sheet({ store, groups }: { store: Store; groups: Group[] }) {
             <td className={cellCls}>{span(r.start, r.due)}</td>
             <td className={`${cellCls} w-32`}><Progress value={r.progress} /></td>
             <td className={`${cellCls} whitespace-nowrap`}><Chip tone={TONE[r.state]}>{r.state}</Chip></td>
+            <td className={`${cellCls} min-w-48 wrap-anywhere`}>{store.justifications.find((j) => j.plan_id === r.plan.id)?.note ?? "–"}</td>
           </tr>
         ))}
       </tbody>

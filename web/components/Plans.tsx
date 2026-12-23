@@ -1,10 +1,11 @@
 "use client";
 
 import { Fragment, useState } from "react";
-import { leads, type Person, ROLE_LABEL } from "@/lib/mock";
-import type { Plan } from "@/lib/plans";
+import { doneDate, jakartaDate } from "@/lib/kpi";
+import { leads, type Person, ROLE_LABEL, today } from "@/lib/mock";
+import { pastSchedule, type Plan } from "@/lib/plans";
 import type { Store } from "@/lib/store";
-import { CheckpointFields, readySteps, type Step } from "./Checkpoints";
+import { CheckpointFields, ReasonInput, readySteps, type Step } from "./Checkpoints";
 import { ImportRka } from "./ImportRka";
 import { Roadmap } from "./Roadmap";
 import { SubTasks } from "./Rooms";
@@ -31,10 +32,11 @@ export function PlanSelect({ store, dept, value, onChange }: { store: Store; dep
 export function PlansPanel({ store, viewer, team }: { store: Store; viewer: Person; team: Person[] }) {
   const [adding, setAdding] = useState<"" | "one" | "file">("");
   const [roadmap, setRoadmap] = useState(false);
-  const [opened, setOpened] = useState<{ id: number; form: "task" | "edit" } | null>(null);
+  const [opened, setOpened] = useState<{ id: number; form: "task" | "edit" | "reason" } | null>(null);
   const [error, setError] = useState("");
   const tasksOf = (id: number) => store.planTasks.filter((t) => t.plan_id === id);
   const used = (id: number) => tasksOf(id).length;
+  const doneOn = (task: number) => doneDate(task, store.updates, store.checkpoints);
   // One table per department; plans nobody used yet come first.
   const groups = store.departments
     .map((d) => ({ ...d, plans: store.plans.filter((p) => p.department_id === d.id).sort((a, b) => Number(used(a.id) > 0) - Number(used(b.id) > 0)) }))
@@ -65,13 +67,14 @@ export function PlansPanel({ store, viewer, team }: { store: Store; viewer: Pers
                 <span className="text-xs text-slate-700">{d.plans.length} RKA · {d.plans.filter((p) => used(p.id)).length} sudah dibuat tugas</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] text-left text-sm">
+                <table className="w-full min-w-[1000px] text-left text-sm">
                   <thead className="border-y border-slate-200 bg-slate-100/80 text-xs text-slate-700">
                     <tr>
                       <th className="w-12 px-5 py-2 font-semibold">No</th>
                       <th className="px-3 py-2 font-semibold">Uraian kegiatan</th>
                       <th className="w-36 px-3 py-2 font-semibold">Jadwal RKA</th>
                       <th className="w-44 px-3 py-2 font-semibold">Progres</th>
+                      <th className="w-60 px-3 py-2 font-semibold">Justifikasi</th>
                       <th className="w-52 px-5 py-2"><span className="sr-only">Aksi</span></th>
                     </tr>
                   </thead>
@@ -79,6 +82,7 @@ export function PlansPanel({ store, viewer, team }: { store: Store; viewer: Pers
                     {d.plans.map((p, i) => {
                       const n = used(p.id);
                       const open = opened?.id === p.id ? opened.form : null;
+                      const reason = store.justifications.find((j) => j.plan_id === p.id);
                       return (
                         <Fragment key={p.id}>
                           <tr className={`align-top ${open ? "bg-sky-50/80" : "hover:bg-sky-50/50"}`}>
@@ -95,9 +99,16 @@ export function PlansPanel({ store, viewer, team }: { store: Store; viewer: Pers
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-slate-700">{p.plan_start ? period(p.plan_start, p.plan_end!) : <button className="text-xs font-medium text-blue-700 hover:underline" onClick={() => setOpened({ id: p.id, form: "edit" })}>+ Isi jadwal</button>}</td>
                             <td className="whitespace-nowrap px-3 py-3">{n ? <Progress value={Math.round(tasksOf(p.id).reduce((sum, t) => sum + t.progress, 0) / n)} /> : <Chip tone="gray">Belum dibuat tugas</Chip>}</td>
+                            <td className="px-3 py-3 text-xs text-slate-700">
+                              {reason ? (
+                                <><span className="wrap-anywhere">{reason.note}</span> <span className="whitespace-nowrap text-slate-600">({fmtDate(jakartaDate(reason.created_at))})</span></>
+                              ) : pastSchedule(p, tasksOf(p.id), doneOn, today) ? (
+                                <><Chip tone="red">Lewat jadwal</Chip><button className="mt-1.5 block font-medium text-blue-700 hover:underline" onClick={() => setOpened({ id: p.id, form: "reason" })}>+ Tulis justifikasi</button></>
+                              ) : "–"}
+                            </td>
                             <td className="whitespace-nowrap px-5 py-2.5 text-right">
                               {/* With tasks it is part of the work history; the database refuses to delete it. */}
-                              {n === 0 && (
+                              {n === 0 && !reason && (
                                 <button
                                   className="mr-1 rounded-lg px-2 py-1.5 text-xs text-slate-600 hover:bg-red-50 hover:text-red-700"
                                   onClick={async () => confirm(`Hapus RKA “${p.title}”?`) && setError((await store.removePlan(p.id)) ?? "")}
@@ -112,9 +123,10 @@ export function PlansPanel({ store, viewer, team }: { store: Store; viewer: Pers
                           </tr>
                           {open && (
                             <tr className="bg-sky-50/80">
-                              <td colSpan={5} className="px-5 pb-5">
+                              <td colSpan={6} className="px-5 pb-5">
                                 {/* No schedule yet: that comes first, then the task form takes its place. */}
-                                {open === "edit" || !p.plan_start
+                                {open === "reason" ? <JustifyPlan store={store} plan={p} onDone={() => setOpened(null)} />
+                                  : open === "edit" || !p.plan_start
                                   ? <EditPlan store={store} plan={p} first={open === "task"} onDone={() => open === "edit" && setOpened(null)} />
                                   : <StartPlan store={store} plan={p} team={team} onDone={() => setOpened(null)} />}
                               </td>
@@ -132,6 +144,31 @@ export function PlansPanel({ store, viewer, team }: { store: Store; viewer: Pers
       )}
       {roadmap && <Roadmap store={store} viewer={viewer} onClose={() => setRoadmap(false)} />}
     </>
+  );
+}
+
+function JustifyPlan({ store, plan, onDone }: { store: Store; plan: Plan; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="space-y-3 border-t border-slate-900/10 pt-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        const err = await store.justifyPlan(plan.id, note.trim());
+        setBusy(false);
+        if (err) setError(err);
+        else onDone();
+      }}
+    >
+      <p className="text-sm text-slate-700">Jadwal RKA berakhir <b className="font-semibold">{fmtDate(plan.plan_end!)}</b>.</p>
+      <ReasonInput value={note} onChange={setNote} what="RKA ini" />
+      <button className={btnCls} disabled={busy || note.trim().length < 5}>{busy ? "Menyimpan…" : "Kirim justifikasi"}</button>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    </form>
   );
 }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inYear, planRows, rkaPct } from "./plans.ts";
+import { inYear, pastSchedule, planRows, rkaPct } from "./plans.ts";
 
 const P = (id, plan_start = null, plan_end = null) => ({ id, title: `P${id}`, description: "", department_id: 1, plan_start, plan_end });
 const S = (plan_id, status, progress, start_date, due) => ({ id: 1, plan_id, title: "x", assignee: "a", status, progress, start_date, due });
@@ -30,6 +30,17 @@ test("the RKA percentage is the average of the lines that have tasks", () => {
   assert.equal(rkaPct(rows([S(1, "Selesai", 100, "2026-02-01", "2026-03-01"), S(1, "Dikerjakan", 50, "2026-02-01", "2026-12-31"), S(2, "Dikerjakan", 25, "2026-02-01", "2026-12-31")])), 50);
   assert.equal(rkaPct(rows([S(2, "Belum mulai", 0, "2026-02-01", "2026-12-31")])), 0);
   assert.equal(rkaPct(rows([])), null);
+});
+
+test("a line past its schedule needs a justification, also when finished late", () => {
+  const line = P(1, "2026-01-01", "2026-03-31");
+  const late = (plan, statuses, done, day = today) => pastSchedule(plan, statuses.map((status, id) => ({ id, status })), (id) => done?.[id], day);
+  assert.equal(late(line, []), true);
+  assert.equal(late(line, [], null, "2026-03-31"), false); // the last day still counts
+  assert.equal(late(line, ["Selesai", "Dikerjakan"], ["2026-02-01"]), true);
+  assert.equal(late(line, ["Selesai", "Selesai"], ["2026-02-01", "2026-03-31"]), false);
+  assert.equal(late(line, ["Selesai", "Selesai"], ["2026-02-01", "2026-04-02"]), true);
+  assert.equal(late(P(2), []), false); // no schedule yet
 });
 
 test("only plans that touch the year, and those without dates", () => {

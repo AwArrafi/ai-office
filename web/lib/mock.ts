@@ -16,14 +16,15 @@ export type Task = {
   side: boolean; // added by the member themself, not assigned
   plan: number | null; // the RKA line it belongs to
 };
-export type Checkpoint = { id: number; task_id: number; title: string; due: string; done_at: string | null; done_by: string | null };
-// Reason for late work; checkpoint_id null = the task itself. Locked once written.
-export type Justification = { id: number; task_id: number; checkpoint_id: number | null; note: string; created_at: string };
+export type Checkpoint = { id: number; task_id: number; title: string; due: string; done_at: string | null; done_by: string | null; created_at: string };
+// Reason for late work: an RKA line (plan_id), or a task and optionally one checkpoint of it. Locked once written.
+export type Justification = { id: number; task_id: number | null; checkpoint_id: number | null; plan_id: number | null; note: string; created_at: string };
 // Far-future stand-in for "no deadline": never late, sorts last, no null checks at every comparison.
 export const NO_DUE = "9999-12-31";
 // One entry per task per workday: what was done, where it stands.
 // aiAssisted: the member used the AI's wording suggestion for this note.
-export type TaskUpdate = { id: number; task: number; date: string; note: string; progress: number; status: TaskStatus; aiAssisted: boolean };
+export type TaskUpdate = { id: number; task: number; date: string; note: string; progress: number; status: TaskStatus; aiAssisted: boolean; createdAt: string };
+export type Activity = Pick<TaskUpdate, "task" | "date">;
 // The day's report: the task updates of that day plus an optional general note.
 export type Report = { id: number; person: string; date: string; note: string };
 export type DeskState = "late" | "soon" | "ok";
@@ -58,16 +59,12 @@ export const mustReport = (person: string, date: string, off: DaysOff) => !dayOf
 export const STATUSES: TaskStatus[] = ["Belum mulai", "Dikerjakan", "Terkendala", "Selesai"];
 export const ROLE_LABEL: Record<Role, string> = { kadiv: "Kadiv", kadep: "Kadep", staff: "Staff" };
 
-export function latestUpdate(taskId: number, all: TaskUpdate[]): TaskUpdate | undefined {
-  return all.filter((u) => u.task === taskId).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
-}
-
-export const updatedToday = (taskId: number, all: TaskUpdate[]) => all.some((u) => u.task === taskId && u.date === today);
+export const updatedToday = (taskId: number, all: Activity[]) => all.some((u) => u.task === taskId && u.date === today);
 
 // Updates are optional history, not a daily duty (PRD v2 §12.12). An unfinished task with no update for
 // QUIET_LIMIT workdays (weekends, holidays and approved leave not counted) gets a soft "quiet" signal for the leader.
 export const QUIET_LIMIT = 5;
-export function quietDays(task: Task, all: TaskUpdate[], off: DaysOff, now = today): number {
+export function quietDays(task: Task, all: Activity[], off: DaysOff, now = today): number {
   if (task.status === "Selesai") return 0;
   const last = all.filter((u) => u.task === task.id).map((u) => u.date).sort().at(-1);
   let quiet = 0;
@@ -78,7 +75,7 @@ export function quietDays(task: Task, all: TaskUpdate[], off: DaysOff, now = tod
 }
 
 // Latest update date of a person over all their tasks.
-export const lastUpdateOf = (person: string, tasks: Task[], all: TaskUpdate[]) => {
+export const lastUpdateOf = (person: string, tasks: Task[], all: Activity[]) => {
   const ids = new Set(tasks.filter((t) => t.assignee === person).map((t) => t.id));
   return all.filter((u) => ids.has(u.task)).map((u) => u.date).sort().at(-1);
 };

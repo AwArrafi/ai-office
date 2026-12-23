@@ -24,13 +24,15 @@ export async function POST(req: Request) {
 
   const { data: tasks } = await c.db.from("tasks").select("id, title, due, status").eq("assignee", b.target);
   const byId = new Map((tasks ?? []).map((t) => [t.id, t]));
+  // Also from before the period: a task finished earlier must not look finished by a later update.
   const { data: updates } = await c.db
     .from("task_updates")
     .select("task_id, date, note, progress, status")
     .in("task_id", [...byId.keys()])
-    .gte("date", start)
     .lte("date", end)
-    .order("date");
+    .order("date", { ascending: false }).order("id", { ascending: false });
+
+  const { data: checkpoints } = await c.db.from("checkpoints").select("task_id, done_at").in("task_id", [...byId.keys()]);
 
   // Holidays and approved leave in the period come from data, not from the model (updates are not a daily duty).
   const [{ data: holidays }, { data: absences }] = await Promise.all([
@@ -44,7 +46,7 @@ export async function POST(req: Request) {
     if (why && why !== "Akhir pekan") away.push(`${d} (${why})`);
   }
 
-  const lines = (updates ?? []).map((u) => `- ${u.date} · Tugas "${byId.get(u.task_id)?.title}" (${u.status}, ${u.progress}%): ${u.note}`);
+  const lines = (updates ?? []).filter((u) => u.date >= start).reverse().map((u) => `- ${u.date} · Tugas "${byId.get(u.task_id)?.title}" (${u.status}, ${u.progress}%): ${u.note}`);
   const data = [
     `Periode: ${start} s.d. ${end}`,
     "Catatan progres harian:",
@@ -55,6 +57,7 @@ export async function POST(req: Request) {
     (updates ?? []).map((u) => ({ ...u, task: u.task_id }) as unknown as TaskUpdate),
     start,
     end,
+    checkpoints ?? [],
   ).map((t) => `${t.title} — tenggat ${t.due}, ${t.done ? `selesai ${t.done}, telat` : "belum selesai, sudah lewat"} ${t.days} hari`);
   // Appended from data, so the model can neither drop nor invent a missed deadline or a day off.
   const list = (xs: string[]) => (xs.length ? xs.map((d) => `- ${d}`).join("\n") : "- Tidak ada");

@@ -2,16 +2,18 @@
 
 import { useState } from "react";
 import type { View } from "@/app/page";
-import { type Person, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, latestUpdate, today, updatedToday } from "@/lib/mock";
+import { type Person, STATUSES, type Task, type TaskStatus, dayOff, deskState, inDays, today, updatedToday } from "@/lib/mock";
 import { type DailyEntry, type Store, normalize } from "@/lib/store";
 import {
-  Card, Chip, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, Timeline, UpdateBadge,
+  Card, Chip, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, UpdateBadge,
   btnCls, btnGhostCls, fmtDate, inputCls, selectCls,
 } from "./ui";
 import { isDirection, TaskLinks } from "./TaskLinks";
 import { CheckpointChip, Checkpoints, ReasonInput, TaskJustification } from "./Checkpoints";
+import { PeriodFilter, PeriodHead, usePeriods } from "./Periods";
 import { RoomBoard } from "./Rooms";
-import { awaitsReply, Comments } from "./Comments";
+import { awaitsReply } from "./Comments";
+import { Timeline } from "./Timeline";
 import { AbsenceCard, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
@@ -110,7 +112,8 @@ export function MyTasks({ store, viewer }: Props) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [reporting, setReporting] = useState<number | null>(null);
   const mine = store.tasks.filter((t) => t.assignee === viewer.id);
-  const shown = mine.filter((t) => (tab === "done") === (t.status === "Selesai")).sort((a, b) => a.due.localeCompare(b.due));
+  const shown = mine.filter((t) => (tab === "done") === (t.status === "Selesai"));
+  const { by, periods, total, toggle, filter } = usePeriods(shown, mine, tab === "open");
   const report = (id: number | null) => {
     setReporting(id);
     window.scrollTo({ top: 0 });
@@ -131,11 +134,19 @@ export function MyTasks({ store, viewer }: Props) {
         </Card>
       )}
 
-      {shown.length === 0 ? (
-        <Empty>{tab === "open" ? "Tidak ada tugas aktif." : "Belum ada tugas selesai."}</Empty>
+      <div className="mb-3 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44"><PeriodFilter {...filter} /></div>
+
+      {periods.length === 0 ? (
+        <Empty>
+          {tab === "open" ? "Tidak ada tugas aktif" : "Belum ada tugas selesai"}{shown.length > 0 && " di periode ini"}.
+          {total > 0 && <> Ada {total} di tab {tab === "open" ? "Selesai" : "Aktif"}.</>}
+        </Empty>
       ) : (
         <div className="space-y-3">
-          {shown.map((t) => (
+          {periods.map((g) => (
+            <section key={g.start} className="space-y-3">
+              <div className="overflow-hidden rounded-xl border border-sky-200/70"><PeriodHead period={g} by={by} onToggle={() => toggle(g)} /></div>
+          {g.open && g.tasks.map((t) => (
             <Card key={t.id} className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -154,18 +165,18 @@ export function MyTasks({ store, viewer }: Props) {
               </div>
               <div className="mt-3 max-w-md"><Progress value={t.progress} /></div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                <UpdateBadge task={t} updates={store.updates} off={store.off} />
+                <UpdateBadge task={t} updates={store.activity} off={store.off} />
                 <div className="flex gap-2">
                   <button className={btnGhostCls} aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>
                     {openId === t.id ? "Tutup riwayat" : "Riwayat"}
                   </button>
-                  {(t.status !== "Selesai" || updatedToday(t.id, store.updates)) && (
-                    <button className={btnCls} onClick={() => report(t.id)}>{updatedToday(t.id, store.updates) ? "Ubah update hari ini" : "Update progres"}</button>
-                  )}
+                  <button className={btnCls} onClick={() => report(t.id)}>{t.status === "Selesai" || updatedToday(t.id, store.activity) ? "+ Update baru" : "Update progres"}</button>
                 </div>
               </div>
-              {openId === t.id && <div className="mt-4 border-t border-slate-900/5 pt-4"><Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={t.assignee} />}</Timeline></div>}
+              {openId === t.id && <div className="mt-4 border-t border-slate-900/5 pt-4"><Timeline store={store} task={t.id} me={t.assignee} onAdd={() => report(t.id)} /></div>}
             </Card>
+          ))}
+            </section>
           ))}
         </div>
       )}
@@ -215,12 +226,11 @@ function SideTaskAdder({ store, viewer, hint, onAdded }: { store: Store; viewer:
   );
 }
 
-// Today's report for one task, opened from Tugas Saya. Saving again the same day replaces today's entry.
+// A new progress update for one task, opened from Tugas Saya. Each save adds an entry to the history.
 function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDone: () => void }) {
-  const last = latestUpdate(t.id, store.updates);
   const [entry, setEntry] = useState<DailyEntry>({
     task: t.id,
-    note: last?.date === today ? last.note : "",
+    note: "",
     progress: t.progress,
     status: t.status === "Belum mulai" ? "Dikerjakan" : t.status,
   });
@@ -229,21 +239,25 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
   const set = (patch: Partial<DailyEntry>) => setEntry((e) => normalize({ ...e, ...patch }));
   // With checkpoints, progress and "Selesai" come from the ticks (the database recalculates them).
   const ticked = store.checkpoints.some((c) => c.task_id === t.id);
+  const allTicked = ticked && t.status === "Selesai";
+  const sent: DailyEntry = ticked ? { ...entry, progress: t.progress, status: allTicked ? "Selesai" : entry.status === "Selesai" ? "Dikerjakan" : entry.status } : entry;
+  const [saved, setSaved] = useState(false);
   const [reason, setReason] = useState("");
-  const needReason = entry.status === "Selesai" && today > t.due && !store.justifications.some((j) => j.task_id === t.id && j.checkpoint_id === null);
+  // A task that is already done was judged when it was finished.
+  const needReason = t.status !== "Selesai" && sent.status === "Selesai" && today > t.due && !store.justifications.some((j) => j.task_id === t.id && j.checkpoint_id === null);
 
   return (
     <>
       <button className="mb-3 text-sm font-semibold text-blue-700 hover:underline" onClick={onDone}>← Tugas Saya</button>
-      <PageHeader title="Update progres" desc={`${fmtDate(today)} · tulis singkat apa yang dikerjakan.`} />
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
+      <PageHeader title="Update progres" desc={`${fmtDate(today)} · tulis singkat apa yang dikerjakan. Tiap simpan masuk riwayat sebagai update baru dan tidak bisa diubah. Centang checkpoint dan lampiran langsung tersimpan tanpa menekan “Simpan update”.`} />
+      <div className={`grid items-start gap-4 ${ticked || t.side ? "lg:grid-cols-[minmax(0,1fr)_340px]" : ""}`}>
+        <div className="min-w-0 space-y-4">
         <Card className="p-5">
           <div className="mb-4">
             <div className="text-lg font-semibold text-blue-950">{t.title}</div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-700">
               {t.side && <Chip tone="gray">Sampingan</Chip>}
-              <Due due={t.due} done={false} />
+              <Due due={t.due} done={t.status === "Selesai"} />
               <span>Mulai {fmtDate(t.created)}</span>
             </div>
             {t.description && <p className="mt-2 text-sm text-slate-700">{t.description}</p>}
@@ -254,32 +268,34 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
               e.preventDefault();
               if (!entry.note.trim() || busy) return;
               setBusy(true);
-              const err = (needReason ? await store.justify(t.id, null, reason.trim()) : null) ?? (await store.saveUpdate({ ...entry, note: entry.note.trim() }));
+              const err = (needReason ? await store.justify(t.id, null, reason.trim()) : null) ?? (await store.saveUpdate({ ...sent, note: entry.note.trim() }));
               setBusy(false);
-              if (err) setError(err);
-              else onDone();
+              setError(err ?? "");
+              if (err) return;
+              setSaved(true);
+              set({ note: "" });
             }}
           >
             <label className="block text-sm font-medium" htmlFor="note">
-              Apa yang dikerjakan hari ini?
+              Apa yang dikerjakan?
               <textarea
                 id="note"
                 rows={4}
                 required
                 autoFocus
                 value={entry.note}
-                onChange={(e) => set({ note: e.target.value })}
+                onChange={(e) => { setSaved(false); set({ note: e.target.value }); }}
                 placeholder="cth: cek 2 AP, satu rusak, sudah ajukan ganti. Kalau belum sempat, tulis alasannya."
                 className={`${inputCls} mt-1`}
               />
             </label>
             <div className="grid gap-3 sm:grid-cols-[180px_1fr] sm:items-end">
-              <label className="text-sm font-medium">
+              {allTicked ? <div><StatusPill status="Selesai" /></div> : <label className="text-sm font-medium">
                 Status
-                <select value={entry.status} onChange={(e) => set({ status: e.target.value as TaskStatus })} className={`${selectCls} mt-1`}>
+                <select value={sent.status} onChange={(e) => set({ status: e.target.value as TaskStatus })} className={`${selectCls} mt-1`}>
                   {STATUSES.filter((s) => s !== "Belum mulai" && !(ticked && s === "Selesai")).map((s) => <option key={s}>{s}</option>)}
                 </select>
-              </label>
+              </label>}
               {ticked ? (
                 <p className="text-sm text-slate-700">Progres {t.progress}%, dihitung dari checkpoint. Centang di samping saat checkpoint-nya beres.</p>
               ) : (
@@ -303,31 +319,30 @@ function TaskReport({ store, task: t, onDone }: { store: Store; task: Task; onDo
             </div>
             {needReason && <ReasonInput value={reason} onChange={setReason} what="tugas ini" />}
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            {saved && <p role="status" className="text-sm font-medium text-green-800">✓ Update tersimpan dan masuk riwayat. Bisa langsung tulis update berikutnya.</p>}
             <div className="flex gap-2">
               <button className={btnCls} disabled={!entry.note.trim() || busy || (needReason && reason.trim().length < 5)}>{busy ? "Menyimpan…" : "Simpan update"}</button>
-              <button type="button" className={btnGhostCls} onClick={onDone}>Batal</button>
+              <button type="button" className={btnGhostCls} onClick={onDone}>{saved ? "Kembali" : "Batal"}</button>
             </div>
           </form>
         </Card>
+          <Card className="p-5">
+            <h2 className="mb-3 text-sm font-semibold text-blue-950">Riwayat tugas ini</h2>
+            <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
+            <Timeline store={store} task={t.id} me={t.assignee} onAdd={() => document.getElementById("note")?.focus()} horizontal />
+          </Card>
           <Card className="p-5">
             <h2 className="mb-1 text-sm font-semibold text-blue-950">Lampiran</h2>
             <p className="mb-3 text-xs text-slate-700">Arahan dari pimpinan dan bukti kerjamu (link Drive atau file). File dicek dulu di layar sebelum diunggah, dan atasan bisa membukanya tanpa mengunduh. Semua file tetap tersimpan (tidak tertimpa saat update berikutnya), terbaru di atas.</p>
             <TaskLinks store={store} task={t.id} me={t.assignee} />
           </Card>
         </div>
-        <div className="space-y-4">
-          {(ticked || t.side) && (
-            <Card className="p-5">
-              <h2 className="mb-3 text-sm font-semibold text-blue-950">Checkpoint</h2>
-              <Checkpoints store={store} task={t.id} canPlan={t.side} canTick />
-            </Card>
-          )}
+        {(ticked || t.side) && (
           <Card className="p-5">
-            <h2 className="mb-3 text-sm font-semibold text-blue-950">Riwayat tugas ini</h2>
-            <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
-            <Timeline taskId={t.id} updates={store.updates}>{(u) => <Comments store={store} update={u.id} me={t.assignee} />}</Timeline>
+            <h2 className="mb-3 text-sm font-semibold text-blue-950">Checkpoint</h2>
+            <Checkpoints store={store} task={t.id} canPlan={t.side} canTick />
           </Card>
-        </div>
+        )}
       </div>
     </>
   );

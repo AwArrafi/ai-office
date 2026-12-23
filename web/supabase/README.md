@@ -24,11 +24,13 @@ Skema database, aturan akses (Row Level Security), dan log aktivitas untuk AI Of
   - `20261218010000_lock_deadlines.sql`: tanggal mulai dan tenggat tugas terkunci begitu tenggatnya ada; tugas sampingan boleh diberi tenggat sekali. Koreksi hanya lewat SQL Editor. Aman dijalankan ulang.
   - `20261218020000_justifications.sql`: justifikasi wajib untuk checkpoint yang dicentang lewat tanggalnya dan tugas yang selesai lewat tenggat; terkunci setelah dikirim. Aman dijalankan ulang.
   - `20261218030000_task_starts_with_plan.sql`: tugas di bawah RKA tidak boleh mulai sebelum jadwal RKA-nya. Aman dijalankan ulang.
+  - `20261223000000_plan_justifications.sql`: justifikasi untuk RKA yang lewat jadwalnya, ditulis Kadep/Kadiv sekali dan terkunci. Aman dijalankan ulang.
+  - `20261223010000_every_update_kept.sql`: tiap update progres jadi entri sendiri (boleh lebih dari satu per hari) dan tidak bisa diubah setelah dikirim. Aman dijalankan ulang.
 - `tests/`: tes aturan akses yang dijalankan di Postgres lokal. `auth_stub.sql` hanya untuk tes, **jangan** dijalankan di Supabase.
 
 ## Aturan yang dites (`sh tests/run.sh`)
 
-Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 216 cek lulus.
+Butuh `initdb`, `pg_ctl`, dan `psql` di PATH (Postgres Laragon sudah cukup). Database sementara dibuat di folder temp, hanya bisa diakses dari localhost, lalu dihapus. Hasil terakhir: 262 cek lulus.
 
 - **Kadep** hanya melihat orang, tugas, laporan, dan progres di departemen yang dia pimpin (miliknya, plus yang dia pegang sementara). Dia memberi tugas dan mengubah tenggat staff departemennya, tapi tidak bisa mengubah tenggat tugasnya sendiri.
 - **Staff** hanya melihat miliknya sendiri. Dia hanya bisa membuat tugas sampingan untuk dirinya sendiri (mulai hari ini, tanpa tenggat); dia tidak bisa mengubah tenggat, mengisi progres langsung, melapor untuk hari kemarin, menulis draft AI, atau menulis log.

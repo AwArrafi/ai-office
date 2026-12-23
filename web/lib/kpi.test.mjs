@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { kpi, lateTasks } from "./kpi.ts";
+import { doneDate, kpi, lateTasks } from "./kpi.ts";
 import { quietDays } from "./mock.ts";
 
 // 2026-12-07 is a Monday. Period Mon 7 – Fri 11 Dec, "today" = Mon 14 Dec.
@@ -73,4 +73,13 @@ test("late tasks: open past the deadline, or finished late in the period", () =>
   assert.deepEqual(late("2026-12-07"), [["2026-12-10", undefined, 4], ["2026-12-05", "2026-12-08", 3]]);
   assert.deepEqual(late("2026-12-09"), [["2026-12-10", undefined, 4]]);
   assert.equal(kpi("a", tasks, ups, "2026-12-07", "2026-12-14").overdue, 1);
+});
+
+test("an update sent after the last checkpoint does not move the finish date", () => {
+  const cps = [{ task_id: 1, done_at: "2026-12-09T02:00:00Z" }, { task_id: 1, done_at: "2026-12-10T02:00:00Z" }];
+  const ups = [{ ...u(1, "2026-12-13"), status: "Selesai" }];
+  assert.equal(doneDate(1, ups, cps), "2026-12-10");
+  assert.equal(doneDate(1, ups, []), "2026-12-13");
+  assert.equal(doneDate(1, ups, [...cps, { task_id: 1, done_at: null }]), undefined);
+  assert.deepEqual(lateTasks([t(1, "2026-12-01", "2026-12-11", "Selesai")], ups, "2026-12-07", "2026-12-14", cps), []);
 });
