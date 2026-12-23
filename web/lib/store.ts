@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Plan, PlanTask } from "./plans";
-import { type Absence, type AbsenceKind, type Checkpoint, type DaysOff, type Justification, type Holiday, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
+import { type Absence, type AbsenceKind, type Checkpoint, type DaysOff, type Justification, type Holiday, newDay, NO_DUE, type Person, type Report, type Role, type Task, type TaskStatus, type TaskUpdate } from "./mock";
 import { supabase } from "./supabase";
 import { activity } from "./worklog";
 
@@ -24,12 +24,14 @@ export function normalize(e: DailyEntry): DailyEntry {
   return e;
 }
 
-type Data = { people: Person[]; tasks: Task[]; updates: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; planTasks: PlanTask[]; plans: Plan[]; checkpoints: Checkpoint[]; comments: UpdateComment[]; justifications: Justification[] };
+type Data = { people: Person[]; former: Person[]; tasks: Task[]; updates: TaskUpdate[]; activity: TaskUpdate[]; reports: Report[]; departments: Department[]; logs: LogEntry[]; recaps: AiJob[]; links: TaskLink[]; off: DaysOff; planTasks: PlanTask[]; plans: Plan[]; checkpoints: Checkpoint[]; comments: UpdateComment[]; justifications: Justification[] };
 const NO_DAYS_OFF: DaysOff = { holidays: [], absences: [] };
 type PgError = { message: string; code?: string } | null;
 
 const friendly = (e: { message: string; code?: string }) =>
-  e.code === "42501" ? "Kamu tidak punya izin untuk itu." : e.code === "23505" ? "Data itu sudah ada." : e.code === "23503" ? "Tidak bisa dihapus, sudah ada riwayat kerjanya." : e.message;
+  /failed to fetch|networkerror|load failed/i.test(e.message) ? "Koneksi terputus. Muat ulang halaman dan cek dulu apakah sudah tersimpan sebelum mencoba lagi."
+  : e.code === "PGRST202" ? "Database belum diperbarui. Admin perlu menjalankan file SQL terbaru di Supabase."
+  : e.code === "42501" ? "Kamu tidak punya izin untuk itu." : e.code === "23505" ? "Data itu sudah ada." : e.code === "23503" ? "Tidak bisa dihapus, sudah ada riwayat kerjanya." : e.message;
 
 // Calls a server route with the user's session, so the server can check who is asking.
 async function api(path: string, body: unknown): Promise<string | null> {
@@ -43,6 +45,18 @@ async function api(path: string, body: unknown): Promise<string | null> {
   return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Gagal (${res.status}).`;
 }
 
+// The API returns at most 1000 rows at a time. Every query needs a fixed order, or rows slip between pages.
+const PAGE = 1000;
+async function pages<T>(query: () => { range: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: PgError }> }): Promise<{ data: T[]; error: PgError }> {
+  const all: T[] = [];
+  for (;;) {
+    const { data, error } = await query().range(all.length, all.length + PAGE - 1);
+    if (error) return { data: all, error };
+    all.push(...data!);
+    if (data!.length < PAGE) return { data: all, error: null };
+  }
+}
+
 // All data the signed-in user may see; RLS in the database decides what comes back.
 // shortcut: reloads everything after each change (fine for ~8 people); switch to targeted updates or realtime if it gets slow.
 export function useStore() {
@@ -50,33 +64,38 @@ export function useStore() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications] = await Promise.all([
+    const [dir, former, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications] = await Promise.all([
       supabase.rpc("directory"),
-      supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, plan_id"),
-      // shortcut: the API returns at most 1000 rows, so newest first; page through them once the team passes that
-      supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted, created_at").order("date", { ascending: false }).order("id", { ascending: false }),
-      supabase.from("daily_reports").select("id, staff_id, date, note"),
+      // Deactivated members, for their leaders only (RLS).
+      supabase.from("profiles").select("id, name, title, role, department_id, gender, look").eq("active", false).order("name"),
+      pages(() => supabase.from("tasks").select("id, title, description, assignee, created_by, start_date, due, status, progress, plan_id").order("id")),
+      pages(() => supabase.from("task_updates").select("id, task_id, date, note, progress, status, ai_assisted, created_at").order("date", { ascending: false }).order("id", { ascending: false })),
+      pages(() => supabase.from("daily_reports").select("id, staff_id, date, note").order("id")),
       supabase.from("departments").select("id, name, acting_head").order("id"),
       supabase.from("activity_logs").select("id, actor, subject, action, object_id, detail, created_at").order("created_at", { ascending: false }).limit(300),
       supabase.from("ai_jobs").select("id, target, period_start, period_end, status, result, error, created_at").eq("kind", "rekap_anggota").order("created_at", { ascending: false }).limit(100),
-      supabase.from("task_links").select("id, task_id, title, url, file_path, size, added_by, created_at").order("created_at"),
+      pages(() => supabase.from("task_links").select("id, task_id, title, url, file_path, size, added_by, created_at").order("created_at").order("id")),
       supabase.from("holidays").select("date, name").order("date"),
-      supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }),
-      supabase.rpc("target_tasks"),
-      supabase.from("plans").select("id, title, description, department_id, plan_start, plan_end").order("plan_start").order("id"),
-      supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by, created_at").order("due"),
-      supabase.from("update_comments").select("id, update_id, author, body, created_at").order("id"),
-      supabase.from("justifications").select("id, task_id, checkpoint_id, plan_id, note, created_at"),
+      pages(() => supabase.from("absences").select("id, person, start_date, end_date, kind, note, added_by, status, decided_by").order("start_date", { ascending: false }).order("id")),
+      pages(() => supabase.rpc("target_tasks").order("start_date").order("id")),
+      pages(() => supabase.from("plans").select("id, title, description, department_id, plan_start, plan_end").order("plan_start").order("id")),
+      pages(() => supabase.from("checkpoints").select("id, task_id, title, due, done_at, done_by, created_at").order("due").order("id")),
+      pages(() => supabase.from("update_comments").select("id, update_id, author, body, created_at").order("id")),
+      pages(() => supabase.from("justifications").select("id, task_id, checkpoint_id, plan_id, note, created_at").order("id")),
     ]);
-    const failed = [dir, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications].find((r) => r.error)?.error;
+    const failed = [dir, former, tasks, updates, reports, departments, logs, recaps, links, holidays, absences, planTasks, plans, checkpoints, comments, justifications].find((r) => r.error)?.error;
     if (failed) return setError(friendly(failed));
     setError("");
+    const taskList = tasks.data.map(({ created_by, plan_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, plan: plan_id }) as Task);
+    const updateList = updates.data.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted, createdAt: u.created_at }) as TaskUpdate);
     setData({
       people: (dir.data as Person[]).map((p) =>
         p.role === "kadep" ? { ...p, heads: [p.department_id!, ...(departments.data as Department[]).filter((d) => d.acting_head === p.id && d.id !== p.department_id).map((d) => d.id)] } : p),
-      tasks: tasks.data!.map(({ created_by, plan_id, ...t }) => ({ ...t, created: t.start_date, due: t.due ?? NO_DUE, side: created_by === t.assignee, plan: plan_id }) as Task),
-      updates: updates.data!.map((u) => ({ ...u, task: u.task_id, aiAssisted: u.ai_assisted, createdAt: u.created_at }) as TaskUpdate),
-      reports: reports.data!.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note })),
+      former: former.data as Person[],
+      tasks: taskList,
+      updates: updateList,
+      activity: activity(taskList, updateList, links.data as TaskLink[], checkpoints.data as Checkpoint[]),
+      reports: reports.data.map((r) => ({ id: r.id, person: r.staff_id, date: r.date, note: r.note })),
       departments: departments.data as Department[],
       logs: logs.data as LogEntry[],
       recaps: recaps.data as AiJob[],
@@ -94,6 +113,8 @@ export function useStore() {
   useEffect(() => {
     // Initial fetch from an external system; load() sets state once the data arrives.
     load();
+    const timer = setInterval(() => { if (newDay()) load(); }, 60_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   // Run a write, then refresh. Returns an error message for the form, or null.
@@ -109,9 +130,10 @@ export function useStore() {
     ready: !!data,
     error,
     people: data?.people ?? [],
+    former: data?.former ?? [],
     tasks: data?.tasks ?? [],
     updates: data?.updates ?? [],
-    activity: data ? activity(data.tasks, data.updates, data.links, data.checkpoints) : [],
+    activity: data?.activity ?? [],
     reports: data?.reports ?? [],
     departments: data?.departments ?? [],
     logs: data?.logs ?? [],
@@ -125,25 +147,13 @@ export function useStore() {
     comments: data?.comments ?? [],
     justifications: data?.justifications ?? [],
     reload: load,
-    // Task plus its optional RKA line and first checkpoints (a task with checkpoints gets its progress from them).
-    addTask: async (t: Pick<Task, "title" | "assignee" | "due" | "description" | "plan"> & { start_date: string }, checkpoints: { title: string; due: string }[] = []) => {
-      const { plan, ...rest } = t;
-      const { data, error } = await supabase.from("tasks").insert({ ...rest, plan_id: plan }).select("id").single();
-      if (error) return friendly(error);
-      if (checkpoints.length) return run(supabase.from("checkpoints").insert(checkpoints.map((c) => ({ ...c, task_id: data.id }))));
-      return after(null);
-    },
+    // One task per person, each with the same first checkpoints; the database saves all of it or nothing.
+    addTasks: (people: string[], t: { title: string; description: string; start_date: string; due: string; plan_id: number | null }, steps: { title: string; due: string }[]) =>
+      run(supabase.rpc("create_tasks", { people, ...t, steps })),
     setTaskPlan: (id: number, plan: number | null) => run(supabase.from("tasks").update({ plan_id: plan }).eq("id", id)),
     addPlans: (p: Omit<Plan, "id">[]) => run(supabase.from("plans").insert(p)),
     editPlan: (id: number, p: Pick<Plan, "title" | "description" | "plan_start" | "plan_end">) => run(supabase.from("plans").update(p).eq("id", id)),
     removePlan: (id: number) => run(supabase.from("plans").delete().eq("id", id)),
-    // Tasks made with a plan as the example: one per person, all in one insert.
-    addPlanTasks: async (t: { plan_id: number; title: string; description: string; start_date: string; due: string }, people: string[], checkpoints: { title: string; due: string }[] = []) => {
-      const { data, error } = await supabase.from("tasks").insert(people.map((assignee) => ({ ...t, assignee }))).select("id");
-      if (error) return friendly(error);
-      if (checkpoints.length) return run(supabase.from("checkpoints").insert(data.flatMap((x) => checkpoints.map((c) => ({ ...c, task_id: x.id })))));
-      return after(null);
-    },
     addCheckpoint: (task_id: number, title: string, due: string) => run(supabase.from("checkpoints").insert({ task_id, title, due })),
     removeCheckpoint: (id: number) => run(supabase.from("checkpoints").delete().eq("id", id)),
     addComment: (update_id: number, body: string) => run(supabase.from("update_comments").insert({ update_id, body })),

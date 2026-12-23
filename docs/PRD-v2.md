@@ -1,7 +1,7 @@
 # AI OFFICE
 ## Product Requirements Document (PRD) — v2.0
 
-**Versi:** 2.6 (v2.6 14 Desember 2026: target & checkpoint jadi, lihat §12.3; v2.5 14 Desember 2026: lampiran file, lihat §12.13; v2.4 12 Desember 2026: update progres tidak wajib harian, fokus tenggat, lihat §12.12; v2.3 11 Desember 2026: fokus KPI, lihat §12; v2.0 disetujui user 3 Desember 2026; v2.1 3 Desember 2026: AI pindah ke cloud lewat OpenRouter, tugas multi-hari dengan laporan harian per tugas; v2.2 7 Desember 2026: hierarki dikoreksi user, Divisi (Kadiv) di atas Departemen (Kadep))
+**Versi:** 2.7 (v2.7 23 Desember 2026: RKA sebagai tugas inti & ruangan departemen §12.15, riwayat per update §12.12, tugas per bulan/minggu §12.5, perbaikan celah KPI & tanggal §12.4 dan §12.15; v2.6 14 Desember 2026: target & checkpoint jadi, lihat §12.3; v2.5 14 Desember 2026: lampiran file, lihat §12.13; v2.4 12 Desember 2026: update progres tidak wajib harian, fokus tenggat, lihat §12.12; v2.3 11 Desember 2026: fokus KPI, lihat §12; v2.0 disetujui user 3 Desember 2026; v2.1 3 Desember 2026: AI pindah ke cloud lewat OpenRouter, tugas multi-hari dengan laporan harian per tugas; v2.2 7 Desember 2026: hierarki dikoreksi user, Divisi (Kadiv) di atas Departemen (Kadep))
 **Tanggal:** 3 Desember 2026
 **Jenis produk:** Aplikasi pencatatan & rekap kerja tim dengan asisten AI
 **Menggantikan:** PRD v1.0 (`docs/PRD.md`, kantor multi-agent pribadi) — v1.0 disimpan sebagai arsip
@@ -198,6 +198,9 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 | Terkendala | jumlah tugas yang pernah berstatus Terkendala |
 | Tugas sampingan | jumlah tugas yang ditambah sendiri |
 
+- **Tanggal selesai** (23 Des 2026): checkpoint terakhir dicentang, atau tanpa checkpoint, update yang membuat tugas jadi Selesai. Tugas yang **dibuka lagi** tidak dihitung selesai; kalau diselesaikan lagi, yang dipakai tanggal selesai yang baru.
+- **Jumlah update** menghitung catatan tertulis, file, dan centang checkpoint dari pengerjanya sendiri, sama dengan "Update hari ini" di Ringkasan dan Laporan Tim serta Rekap Pekerjaan.
+
 ## 12.5 Tugas Tim (pimpinan)
 - Bagian atas: **"Perlu perhatian"**, yaitu tugas lewat tenggat, tanpa laporan 2 hari kerja, Terkendala, atau checkpoint terlewat. Pimpinan langsung tahu harus menanyakan apa ke siapa.
 - Bisa dilihat **per anggota** (baris per orang, tugasnya di dalam) atau **per target** (progres target = gabungan tugasnya).
@@ -266,15 +269,19 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 
 ## 12.15 Tugas inti, ruangan departemen & RKA [DISETUJUI bertahap; Tahap 1 & 2: 16 Des 2026]
 - **RKA = tugas inti** [DECIDED 17 Des 2026, menggantikan lapisan "Tugas inti"/"Target" §12.3]: satu uraian kegiatan RKA (`plans`) = satu tugas inti departemen. Persentasenya = rata-rata progres tugas anggota di bawahnya, tanpa bobot. Persentase departemen = rata-rata RKA yang sudah dibuat tugas. Tabel `targets` dibiarkan, tetapi tidak dipakai aplikasi lagi.
+- **Yang dihitung di persentase RKA** [DECIDED sementara, 23 Des 2026]: hanya tugas yang terhubung ke RKA (`tasks.plan_id`). Tugas sampingan dan tugas pimpinan tanpa RKA **tidak ikut**. Staff tidak bisa menghubungkan tugas sampingannya ke RKA (ditolak database); Kadep/Kadiv bisa, lewat pilihan RKA di detail tugas, dan sejak itu tugasnya ikut dihitung (label "Sampingan" tetap). Untuk KPI orangnya, semua tugas tetap masuk hitungan selesai, aktif, dan jumlah update; tepat waktu hanya dinilai pada tugas yang punya tenggat dan checkpoint yang bertanggal.
 - **Tanggal mulai dan tenggat ditetapkan Kadep/Kadiv** per tugas, **sekali saja** [DECIDED 18 Des 2026]: setelah pop up peringatan, keduanya terkunci untuk siapa pun (ditegakkan di database) supaya KPI tidak bisa diubah-ubah. Tugas sampingan boleh diberi tenggat satu kali.
 - **Justifikasi keterlambatan** [DECIDED 18 Des 2026]: checkpoint yang dicentang lewat tanggalnya, atau tugas yang diselesaikan lewat tenggat, wajib diberi alasan dulu oleh staff atau atasannya (ditegakkan di database). Satu justifikasi per checkpoint/tugas, terkunci setelah dikirim, tercatat di log. Tidak ada terima/tolak: pekerjaannya tetap dihitung telat di KPI, justifikasi hanya keterangan.
 - **Kolom Justifikasi di RKA** [DECIDED 23 Des 2026]: RKA yang lewat akhir jadwalnya (belum selesai, belum dibuat tugas, atau selesai sesudahnya) ditandai "Lewat jadwal" dan perlu alasan dari Kadep departemennya atau Kadiv. Satu per RKA, terkunci setelah dikirim, tercatat di log (`justifikasi_rka`), terbaca oleh anggota departemen di tabel Roadmap. Tidak memblokir pekerjaan dan tidak mengubah KPI.
+- **Tanggal tidak bisa diakali** (23 Des 2026, ditegakkan di database): tenggat baru tidak boleh sebelum hari ini; checkpoint baru juga tidak, kecuali di tugas yang sudah lewat tenggat (tanggalnya = tenggat itu). Checkpoint yang sudah lewat tanggalnya tidak bisa dihapus siapa pun, hanya dicentang dengan justifikasi. Tugas dan checkpoint-nya disimpan sekaligus: berhasil semua atau tidak sama sekali.
 - **Tugas tidak boleh mulai sebelum jadwal RKA-nya** [DECIDED 18 Des 2026] (ditegakkan di database). Tenggat boleh melewati akhir jadwal RKA; telat tetap dinilai dari tenggat tugas. Ketepatan waktu dinilai dari tenggat itu; jadwal RKA hanya pedoman dan tidak dipakai menilai. Penetapan tercatat di log.
 - Tahap: 1) tugas inti + tanggal mulai (jadi); 2) ruangan 3D per departemen yang bisa diklik (jadi); 3) import RKA dari Excel (jadi); 4) riwayat per RKA (belum dimulai).
 - **Ruangan:** tiap departemen punya ruangan bersekat berisi staffnya; Kadep punya ruang sendiri di sebelah ruang Kadiv; klik lantai atau tombol ruangan = RKA per tahun, persentase, dan tugas anggotanya. Ruang Kadiv = RKA semua departemen, hanya untuk Kadiv. Staff juga melihat RKA departemennya di Beranda (tanpa 3D).
 - **Staff boleh melihat semua tugas RKA di departemennya** [DECIDED 16 Des 2026]: judul, nama, status, progres, jadwal (fungsi `target_tasks`). Update, komentar, lampiran, checkpoint tetap tertutup.
 - **Kadep sementara** [DECIDED 16 Des 2026]: satu Kadep bisa memimpin departemen lain yang belum punya Kadep (`departments.acting_head`), dengan hak yang sama seperti di departemennya sendiri. Diatur Kadiv di Anggota → Departemen; tercatat di log. Dipakai untuk Software dan Infra selama Kadep masih satu.
 - Nama semua departemen terlihat oleh semua anggota (untuk ruangan di kantor); isinya tetap tertutup.
+- **Kadep punya halaman Tugas Saya** (23 Des 2026) untuk mengerjakan tugas dari Kadiv.
+- **Anggota nonaktif** (23 Des 2026): tercantum di halaman Anggota dengan tombol **Aktifkan lagi**; tugasnya tetap tampil di Tugas Tim dengan tanda "(nonaktif)". Mengalihkan atau membatalkan tugas belum ada [OPEN].
 - **Pindah departemen** diatur Kadiv di kartu Anggota, atau Kadep antar departemen yang dia pimpin. Tugas ikut orangnya; tercatat di log (`anggota_dipindah`).
 - **RKA tidak berjalan sendiri** [DECIDED 17 Des 2026]: selama belum dibuat tugas, uraian RKA tanpa orang dan tenggat, tidak dihitung telat, tidak masuk KPI maupun persentase. Kadep/Kadiv membuat tugas dari acuan lewat **Buat tugas**: judul dan rincian terisi dari RKA (bisa diubah), sedangkan orang (satu atau beberapa), tanggal mulai, dan tenggat selalu diisi sendiri. Tiap orang mendapat tugas sendiri (`tasks.plan_id`). Satu acuan boleh dipakai berkali-kali.
 - **Papan roadmap** di dinding kantor 3D (dan tombol di panel Kantor serta Tugas Tim): RKA per tahun sebagai roadmap atau tabel. Anggota melihat departemennya, Kadiv semua.

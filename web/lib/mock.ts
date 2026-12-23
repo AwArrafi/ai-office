@@ -32,7 +32,13 @@ export type DeskState = "late" | "soon" | "ok";
 export const DAY = 86_400_000;
 // Office days follow Jakarta time, like app.today() in the database.
 export const inDays = (n: number) => new Date(Date.now() + n * DAY).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-export const today = inDays(0);
+export let today = inDays(0);
+// For a tab left open overnight: moves `today` on (every importer sees it) and tells whether it changed.
+export function newDay(): boolean {
+  if (today === inDays(0)) return false;
+  today = inDays(0);
+  return true;
+}
 export const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 export const isWorkday = (date: string) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 
@@ -80,13 +86,14 @@ export const lastUpdateOf = (person: string, tasks: Task[], all: Activity[]) => 
   return all.filter((u) => ids.has(u.task)).map((u) => u.date).sort().at(-1);
 };
 
-// Plain-text version of a day's report, for display and later for the AI worker.
-export function reportLines(report: Report, all: TaskUpdate[], allTasks: Task[]): string[] {
-  const mine = allTasks.filter((t) => t.assignee === report.person).map((t) => t.id);
-  const lines = all
-    .filter((u) => u.date === report.date && mine.includes(u.task))
-    .map((u) => `${allTasks.find((t) => t.id === u.task)!.title} (${u.progress}%, ${u.status}): ${u.note}${u.aiAssisted ? " ✦ dibantu AI" : ""}`);
-  return report.note ? [...lines, `Catatan: ${report.note}`] : lines;
+// What a person did on one day, as plain text (updates, files and ticks); empty when nothing.
+export function reportLines(person: string, date: string, s: { activity: TaskUpdate[]; tasks: Task[]; reports: Report[] }): string[] {
+  const titles = new Map(s.tasks.filter((t) => t.assignee === person).map((t) => [t.id, t.title]));
+  const lines = s.activity
+    .filter((u) => u.date === date && titles.has(u.task))
+    .map((u) => `${titles.get(u.task)} (${u.progress}%, ${u.status}): ${u.note}${u.aiAssisted ? " ✦ dibantu AI" : ""}`);
+  const note = s.reports.find((r) => r.person === person && r.date === date)?.note;
+  return note ? [...lines, `Catatan: ${note}`] : lines;
 }
 
 export function deskState(personId: string, all: Task[]): DeskState {

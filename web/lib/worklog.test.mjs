@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activity, byDue, history, inPeriod, progressAt, workRows } from "./worklog.ts";
+import { reportLines } from "./mock.ts";
 
 const tasks = [{ id: 1, assignee: "a", title: "Cek iPad", side: false }, { id: 2, assignee: "b", title: "Belajar OMP", side: true }];
 const updates = [
@@ -40,12 +41,21 @@ test("history: a sent update is locked, later files and ticks get their own entr
   assert.equal(progressAt("2026-12-19T07:25:00Z", ticks), undefined);
 });
 
-test("activity counts the assignee's own files and ticks, not the leader's", () => {
-  const at = "2026-12-22T18:00:00Z"; // the 23rd in Jakarta
-  const got = activity([{ id: 1, assignee: "a" }], [{ task: 1, date: "2026-12-20" }],
-    [{ task_id: 1, added_by: "a", created_at: at }, { task_id: 1, added_by: "boss", created_at: at }],
-    [{ task_id: 1, done_by: "a", done_at: at }, { task_id: 1, done_by: "boss", done_at: at }, { task_id: 1, done_by: null, done_at: null }]);
-  assert.deepEqual(got.map((x) => x.date), ["2026-12-20", "2026-12-23", "2026-12-23"]);
+test("activity: updates plus the assignee's own files and ticks, not the leader's", () => {
+  const tick = (id, by, at) => ({ id, task_id: 1, title: `C${id}`, created_at: "2026-12-01T00:00:00Z", done_by: by, done_at: at });
+  const file = (id, by) => ({ id, task_id: 1, title: "foto.jpg", added_by: by, created_at: "2026-12-21T02:00:00Z" });
+  const task = { id: 1, assignee: "a", title: "Cek iPad" };
+  const got = activity([task], [{ id: 5, task: 1, date: "2026-12-20", createdAt: "2026-12-20T02:00:00Z", note: "mulai", progress: 0, status: "Terkendala" }],
+    [file(1, "a"), file(2, "boss")],
+    [tick(1, "boss", "2026-12-22T17:30:00Z"), tick(2, "a", "2026-12-22T18:00:00Z")]); // the 23rd in Jakarta
+  assert.deepEqual(got.map((x) => [x.date, x.note, x.progress, x.status]), [
+    ["2026-12-20", "mulai", 0, "Terkendala"],
+    ["2026-12-21", "📎 foto.jpg", 0, "Terkendala"],
+    ["2026-12-23", "✓ Checkpoint selesai: C2", 100, "Selesai"],
+  ]);
+  const day = (d) => reportLines("a", d, { activity: got, tasks: [task], reports: [{ person: "a", date: "2026-12-19", note: "" }] });
+  assert.deepEqual(day("2026-12-23"), ["Cek iPad (100%, Selesai): ✓ Checkpoint selesai: C2"]);
+  assert.deepEqual(day("2026-12-19"), []); // an empty report row is not work
 });
 
 test("tasks group by the month or week (Monday to Sunday) of their deadline", () => {

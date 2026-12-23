@@ -237,7 +237,7 @@ function StartPlan({ store, plan, team, onDone }: { store: Store; plan: Plan; te
         if (plan.plan_start && start < plan.plan_start) return setError(`Tanggal mulai tidak boleh sebelum jadwal RKA (${fmtDate(plan.plan_start)}).`);
         if (!confirmSchedule(`tugas “${title.trim()}”: ${fmtDate(start)} – ${fmtDate(due)}`)) return;
         setBusy(true);
-        const err = await store.addPlanTasks({ plan_id: plan.id, title: title.trim(), description: description.trim(), start_date: start, due }, who, ready);
+        const err = await store.addTasks(who, { plan_id: plan.id, title: title.trim(), description: description.trim(), start_date: start, due }, ready);
         setBusy(false);
         if (err) setError(err);
         else onDone();
@@ -277,7 +277,7 @@ function StartPlan({ store, plan, team, onDone }: { store: Store; plan: Plan; te
         </label>
         <label className="w-44 text-xs font-medium text-slate-700">
           Tenggat
-          <input type="date" value={due} min={start} required onChange={(e) => setDue(e.target.value)} className={`${inputCls} mt-1`} />
+          <input type="date" value={due} min={start > today ? start : today} required onChange={(e) => setDue(e.target.value)} className={`${inputCls} mt-1`} />
         </label>
       </div>
       <CheckpointFields steps={steps} setSteps={setSteps} due={due} />

@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   // Also from before the period: a task finished earlier must not look finished by a later update.
   const { data: updates } = await c.db
     .from("task_updates")
-    .select("task_id, date, note, progress, status")
+    .select("id, task_id, date, note, progress, status")
     .in("task_id", [...byId.keys()])
     .lte("date", end)
     .order("date", { ascending: false }).order("id", { ascending: false });

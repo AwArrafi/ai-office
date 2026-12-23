@@ -38,12 +38,14 @@ const LEAD_MENU: { id: View; label: string; icon: string }[] = [
   { id: "members", label: "Anggota", icon: ICON.team },
   { id: "log", label: "Aktivitas", icon: ICON.log },
 ];
+const MY_TASKS = { id: "mytasks" as const, label: "Tugas Saya", icon: ICON.tasks };
 const MENU: Record<Role, typeof LEAD_MENU> = {
   kadiv: LEAD_MENU,
-  kadep: LEAD_MENU,
+  // The kadiv gives a kadep tasks too, so they need the page to work on them.
+  kadep: LEAD_MENU.toSpliced(3, 0, MY_TASKS),
   staff: [
     { id: "home", label: "Beranda", icon: ICON.home },
-    { id: "mytasks", label: "Tugas Saya", icon: ICON.tasks },
+    MY_TASKS,
     { id: "leave", label: "Izin & Libur", icon: ICON.calendar },
     { id: "office", label: "Kantor", icon: ICON.office },
   ],
@@ -115,11 +117,11 @@ function App({ profile }: { profile: Profile }) {
       <div className="pointer-events-none absolute -bottom-48 -right-24 h-[34rem] w-[34rem] rounded-full bg-blue-400/30 blur-3xl" aria-hidden />
 
       <header className="relative z-10 px-3 pt-3 md:px-6 md:pt-5">
-        <div className="glass flex flex-wrap items-center gap-x-3 gap-y-2 rounded-3xl p-2 lg:flex-nowrap lg:rounded-full lg:pl-3">
+        <div className="glass flex flex-wrap items-center gap-x-3 gap-y-2 rounded-3xl p-2 xl:flex-nowrap xl:rounded-full xl:pl-3">
           <div className="pr-1"><Logo sub={place} /></div>
 
           <nav
-            className="order-last flex w-full gap-1 overflow-x-auto [scrollbar-width:none] rounded-full border border-white/80 bg-white/40 p-1 lg:order-none lg:ml-3 lg:w-auto"
+            className="order-last flex w-full gap-1 overflow-x-auto [scrollbar-width:none] rounded-full border border-white/80 bg-white/40 p-1 xl:order-none xl:ml-3 xl:w-auto"
             aria-label="Menu utama"
           >
             {menu.map((m) => (

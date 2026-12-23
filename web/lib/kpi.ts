@@ -16,12 +16,14 @@ export type Kpi = {
 // The office day of a timestamp.
 export const jakartaDate = (ts: string) => new Date(ts).toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 
-// The day a task was finished: its last checkpoint ticked, or without checkpoints the first "Selesai" update.
-// Updates sent after that do not move it.
+// The day a task was finished: its last checkpoint ticked, or without checkpoints the update that made it "Selesai".
+// More "Selesai" updates after that do not move it; reopening the task does, and an open task has no finish day.
 export function doneDate(taskId: number, updates: TaskUpdate[], checkpoints: Pick<Checkpoint, "task_id" | "done_at">[]): string | undefined {
   const own = checkpoints.filter((c) => c.task_id === taskId);
   if (own.length) return own.every((c) => c.done_at) ? own.map((c) => jakartaDate(c.done_at!)).sort().at(-1) : undefined;
-  return updates.filter((u) => u.task === taskId && u.status === "Selesai").map((u) => u.date).sort()[0];
+  const latest = updates.filter((u) => u.task === taskId).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const open = latest.findIndex((u) => u.status !== "Selesai");
+  return (open < 0 ? latest : latest.slice(0, open)).at(-1)?.date;
 }
 
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : null);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { jakartaDate } from "@/lib/kpi";
 import { NO_DUE, today } from "@/lib/mock";
 import type { Store } from "@/lib/store";
 import { btnCls, btnGhostCls, Chip, fmtDate, inputCls, Progress } from "./ui";
@@ -24,7 +25,7 @@ export function CheckpointFields({ steps, setSteps, due }: { steps: Step[]; setS
       {steps.map((c, i) => (
         <div key={i} className="flex gap-2">
           <input value={c.title} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} placeholder={`Checkpoint ${i + 1}`} aria-label={`Judul checkpoint ${i + 1}`} className={`${inputCls} min-w-0 flex-1`} />
-          <input type="date" value={c.due} max={due || undefined} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, due: e.target.value } : x)))} aria-label={`Tanggal checkpoint ${i + 1}`} className={`${inputCls} !w-40 shrink-0`} />
+          <input type="date" value={c.due} min={today} max={due || undefined} onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, due: e.target.value } : x)))} aria-label={`Tanggal checkpoint ${i + 1}`} className={`${inputCls} !w-40 shrink-0`} />
           <button type="button" className="shrink-0 px-2 text-slate-600 hover:text-red-700" aria-label={`Hapus checkpoint ${i + 1}`} onClick={() => setSteps(steps.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
@@ -32,17 +33,17 @@ export function CheckpointFields({ steps, setSteps, due }: { steps: Step[]; setS
     </div>
   );
 }
-// Filled-in steps, or what is wrong with them (max on the date input does not stop a typed date).
+// Filled-in steps, or what is wrong with them (min/max on the date input does not stop a typed date).
 export function readySteps(steps: Step[], due: string): Step[] | string {
   const ready = steps.filter((c) => c.title.trim()).map((c) => ({ title: c.title.trim(), due: c.due }));
-  const bad = ready.find((c) => !c.due || c.due > due);
-  return bad ? `Tanggal checkpoint “${bad.title}” harus diisi dan tidak lewat tenggat.` : ready;
+  const bad = ready.find((c) => !c.due || c.due > due || c.due < today);
+  return bad ? `Tanggal checkpoint “${bad.title}” harus diisi, tidak sebelum hari ini, dan tidak lewat tenggat.` : ready;
 }
 
 // The task's own justification, shown in its detail.
 export function TaskJustification({ store, task }: { store: Store; task: number }) {
   const j = store.justifications.find((x) => x.task_id === task && x.checkpoint_id === null);
-  return j ? <p className="rounded-xl bg-red-50 p-3 text-xs text-red-900"><b className="font-semibold">Justifikasi keterlambatan</b> ({fmtDate(j.created_at.slice(0, 10))}): {j.note}</p> : null;
+  return j ? <p className="rounded-xl bg-red-50 p-3 text-xs text-red-900"><b className="font-semibold">Justifikasi keterlambatan</b> ({fmtDate(jakartaDate(j.created_at))}): {j.note}</p> : null;
 }
 
 // Checklist of a task. canPlan: may add/remove (leader, or the member on their own side task); canTick: may tick.
@@ -54,11 +55,14 @@ export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; t
   const [asking, setAsking] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const limit = store.tasks.find((t) => t.id === task)?.due ?? NO_DUE;
-  const due = picked ?? (today < limit ? today : limit);
+  // A task past its deadline can still get a checkpoint, dated on that deadline.
+  const first = today < limit ? today : limit;
+  const due = picked ?? first;
   const add = async () => {
     if (!title.trim()) return;
     if (!due) return setError("Isi tanggal checkpoint dulu.");
-    // max on the input only limits the picker; a typed date still gets here.
+    // min/max on the input only limit the picker; a typed date still gets here.
+    if (due < first) return setError("Tanggal checkpoint tidak boleh sebelum hari ini.");
     if (due > limit) return setError(`Tanggal checkpoint maksimal ${fmtDate(limit)}, sesuai tenggat tugas.`);
     const err = await store.addCheckpoint(task, title.trim(), due);
     setError(err ?? "");
@@ -95,7 +99,7 @@ export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; t
       ) : (
         <>
         <div className="flex items-center gap-3">
-          <div className="flex-1"><Progress value={Math.round((list.filter((c) => c.done_at).length / list.length) * 100)} /></div>
+          <div className="flex-1"><Progress value={Math.floor((list.filter((c) => c.done_at).length / list.length) * 100)} /></div>
           <span className="shrink-0 text-xs text-slate-700">{list.filter((c) => c.done_at).length} dari {list.length} checkpoint</span>
         </div>
         <ul className="space-y-1.5">
@@ -116,7 +120,7 @@ export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; t
                   <div className={`text-xs ${late ? "font-medium text-red-700" : "text-slate-600"}`}>
                     {fmtDate(c.due)}
                     {late && " · terlewat"}
-                    {c.done_at && ` · selesai ${fmtDate(c.done_at.slice(0, 10))}`}
+                    {c.done_at && ` · selesai ${fmtDate(jakartaDate(c.done_at))}`}
                   </div>
                   {reasonOf(c.id) && <div className="mt-0.5 text-xs text-red-800">Justifikasi: {reasonOf(c.id)!.note}</div>}
                   {asking === c.id && (
@@ -129,7 +133,8 @@ export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; t
                     </form>
                   )}
                 </div>
-                {canPlan && !c.done_at && (
+                {/* Past its date it stays: tick it with a justification. The database refuses the rest. */}
+                {canPlan && !c.done_at && !late && (
                   <button type="button" className="shrink-0 text-xs text-slate-600 hover:text-red-700" aria-label={`Hapus checkpoint ${c.title}`} onClick={async () => setError((await store.removeCheckpoint(c.id)) ?? "")}>
                     Hapus
                   </button>
@@ -149,7 +154,7 @@ export function Checkpoints({ store, task, canPlan, canTick }: { store: Store; t
           <div className="flex flex-wrap items-end gap-2">
             <label className="block min-w-36 flex-1 text-xs font-medium text-slate-700">
               Target selesai{limit !== NO_DUE && ` (maks. ${fmtDate(limit)})`}
-              <input type="date" value={due} max={limit} onChange={(e) => { setDue(e.target.value); setError(""); }} className={`${inputCls} mt-1`} />
+              <input type="date" value={due} min={first} max={limit} onChange={(e) => { setDue(e.target.value); setError(""); }} className={`${inputCls} mt-1`} />
             </label>
             <button type="button" className={`${btnGhostCls} shrink-0 px-4 text-xs`} disabled={!title.trim()} onClick={add}>+ Tambah checkpoint</button>
           </div>

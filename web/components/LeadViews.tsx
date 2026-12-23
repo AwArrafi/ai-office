@@ -20,7 +20,10 @@ type Props = { store: Store; viewer: Person; go: (v: View) => void };
 
 // Members a leader manages (everyone visible except themself).
 const teamOf = (store: Store, viewer: Person) => visiblePeople(viewer, store.people).filter((p) => p.id !== viewer.id);
-const nameOf = (store: Store, id: string | null) => store.people.find((p) => p.id === id)?.name ?? "?";
+const nameOf = (store: Store, id: string | null) => {
+  const old = store.former.find((p) => p.id === id);
+  return old ? `${old.name} (nonaktif)` : store.people.find((p) => p.id === id)?.name ?? "?";
+};
 
 export function LeadHome({ store, viewer, go }: Props) {
   const team = teamOf(store, viewer);
@@ -30,7 +33,7 @@ export function LeadHome({ store, viewer, go }: Props) {
   const stuck = open.filter((t) => t.status === "Terkendala");
   const attention = open.filter((t) => t.due < today || t.status === "Terkendala" || quietDays(t, store.activity, store.off) >= QUIET_LIMIT);
   const staff = team.filter((p) => p.role === "staff");
-  const reports = store.reports.filter((r) => r.date === today && staff.some((p) => p.id === r.person));
+  const reports = staff.map((p) => ({ p, lines: reportLines(p.id, today, store) })).filter((r) => r.lines.length);
   const load = team.map((p) => ({ p, n: open.filter((t) => t.assignee === p.id).length })).sort((a, b) => b.n - a.n);
   const maxLoad = Math.max(1, ...load.map((l) => l.n));
   const states = team.map((p) => deskState(p.id, store.tasks));
@@ -115,18 +118,15 @@ export function LeadHome({ store, viewer, go }: Props) {
           </div>
           {reports.length === 0 && <p className="py-2 text-sm text-slate-700">Belum ada update hari ini.</p>}
           <ul className="divide-y divide-slate-900/5">
-            {reports.map((r) => {
-              const p = team.find((x) => x.id === r.person)!;
-              return (
-                <li key={r.id} className="flex gap-2.5 py-2.5 text-sm">
-                  <Avatar person={p} size="sm" />
-                  <div className="min-w-0">
-                    <div className="font-semibold">{p.name}</div>
-                    <p className="line-clamp-2 text-slate-700">{reportLines(r, store.updates, store.tasks).join(" · ")}</p>
-                  </div>
-                </li>
-              );
-            })}
+            {reports.map(({ p, lines }) => (
+              <li key={p.id} className="flex gap-2.5 py-2.5 text-sm">
+                <Avatar person={p} size="sm" />
+                <div className="min-w-0">
+                  <div className="font-semibold">{p.name}</div>
+                  <p className="line-clamp-2 text-slate-700">{lines.join(" · ")}</p>
+                </div>
+              </li>
+            ))}
           </ul>
           <div className="mt-2 flex border-t border-slate-900/5 pt-3">
             <button className="ml-auto text-sm font-semibold text-blue-700 hover:underline" onClick={() => go("reports")}>Laporan tim →</button>
@@ -202,7 +202,10 @@ function TeamProgress({ store, ids, className }: { store: Store; ids: Set<string
 
 export function TeamTasks({ store, viewer }: Props) {
   const team = teamOf(store, viewer);
-  const ids = new Set(team.map((p) => p.id));
+  // Tasks of deactivated members stay listed; only the kadiv can still change them (the database decides).
+  const members = [...team, ...store.former];
+  const locked = (t: Task) => viewer.role !== "kadiv" && store.former.some((p) => p.id === t.assignee);
+  const ids = new Set(members.map((p) => p.id));
   const [who, setWho] = useState<string>("all");
   const [status, setStatus] = useState<TaskStatus | "open" | "all">("open");
   const [showForm, setShowForm] = useState(false);
@@ -227,7 +230,7 @@ export function TeamTasks({ store, viewer }: Props) {
       <div className="mb-3 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44">
         <select value={who} onChange={(e) => setWho(e.target.value)} className={selectCls} aria-label="Filter anggota">
           <option value="all">Semua anggota</option>
-          {team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {members.map((p) => <option key={p.id} value={p.id}>{nameOf(store, p.id)}</option>)}
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={selectCls} aria-label="Filter status">
           <option value="open">Belum selesai</option>
@@ -284,18 +287,18 @@ export function TeamTasks({ store, viewer }: Props) {
                       <td colSpan={6} className="px-4 py-4">
                         <div className="space-y-4">
                           {/* settings in one row: schedule, RKA */}
-                          <div className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-[2fr_1fr]">
+                          <fieldset disabled={locked(t)} className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-[2fr_1fr]">
                             {t.description && <p className="text-sm text-slate-700 sm:col-span-2">{t.description}</p>}
                             <ScheduleEditor store={store} id={t.id} start={t.created} due={t.due} />
                             <label className="block text-xs font-medium text-slate-700">
                               RKA
-                              <div className="mt-1"><PlanSelect store={store} dept={store.people.find((p) => p.id === t.assignee)?.department_id ?? null} value={t.plan} onChange={(v) => store.setTaskPlan(t.id, v)} /></div>
+                              <div className="mt-1"><PlanSelect store={store} dept={members.find((p) => p.id === t.assignee)?.department_id ?? null} value={t.plan} onChange={(v) => store.setTaskPlan(t.id, v)} /></div>
                             </label>
-                          </div>
+                          </fieldset>
                           <div className="grid gap-4 md:grid-cols-2">
                             <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
                               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Checkpoint</h3>
-                              <Checkpoints store={store} task={t.id} canPlan canTick />
+                              <Checkpoints store={store} task={t.id} canPlan={!locked(t)} canTick={!locked(t)} />
                             </section>
                             <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
                               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat update</h3>
@@ -352,7 +355,7 @@ function ScheduleEditor({ store, id, start, due }: { store: Store; id: number; s
         </label>
         <label className="min-w-36 flex-1 text-xs font-medium text-slate-700">
           Tenggat
-          <input type="date" value={value} min={from} required onChange={(e) => setValue(e.target.value)} className={`${inputCls} mt-1`} />
+          <input type="date" value={value} min={from > today ? from : today} required onChange={(e) => setValue(e.target.value)} className={`${inputCls} mt-1`} />
         </label>
         <button className={`${btnGhostCls} shrink-0`} disabled={!from || !value}>Tetapkan</button>
       </div>
@@ -386,7 +389,7 @@ function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone
           if (planStart && start < planStart) return setError(`Tanggal mulai tidak boleh sebelum jadwal RKA (${fmtDate(planStart)}).`);
           if (!confirmSchedule(`tugas “${title.trim()}”: ${fmtDate(start)} – ${fmtDate(due)}`)) return;
           setBusy(true);
-          const err = await store.addTask({ title: title.trim(), assignee, start_date: start, due, description: description.trim(), plan }, ready);
+          const err = await store.addTasks([assignee], { title: title.trim(), description: description.trim(), start_date: start, due, plan_id: plan }, ready);
           setBusy(false);
           if (err) setError(err);
           else onDone();
@@ -439,7 +442,7 @@ export function TeamReports({ store, viewer }: Props) {
   const person = team.find((p) => p.id === open);
   if (person) return <MemberPage store={store} person={person} viewer={viewer} date={date} onBack={() => setOpen(null)} />;
 
-  const reported = new Set(store.reports.filter((r) => r.date === date).map((r) => r.person));
+  const reported = new Set(team.filter((p) => reportLines(p.id, date, store).length).map((p) => p.id));
   const done = team.filter((p) => reported.has(p.id)).length;
   const from = addDays(today, -29);
   return (
@@ -452,7 +455,7 @@ export function TeamReports({ store, viewer }: Props) {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {team.map((p) => {
-            const k = kpi(p.id, store.tasks, store.updates, from, today, store.checkpoints);
+            const k = kpi(p.id, store.tasks, store.activity, from, today, store.checkpoints);
             const last = lastUpdateOf(p.id, store.tasks, store.activity);
             const off = dayOff(p.id, date, store.off);
             const dept = store.departments.find((d) => d.id === p.department_id)?.name;
@@ -491,7 +494,7 @@ type MemberTab = "day" | "week" | "month" | "tasks" | "kpi" | "off";
 function MemberPage({ store, person, viewer, date, onBack }: { store: Store; person: Person; viewer: Person; date: string; onBack: () => void }) {
   const [tab, setTab] = useState<MemberTab>("day");
   const [recap, setRecap] = useState(false);
-  const report = store.reports.find((r) => r.person === person.id && r.date === date);
+  const lines = reportLines(person.id, date, store);
   const dept = store.departments.find((d) => d.id === person.department_id)?.name;
   const tabs: [MemberTab, string][] = [["day", "Harian"], ["week", "Mingguan"], ["month", "Bulanan"], ["tasks", "Per tugas"], ["kpi", "KPI"], ["off", "Izin"]];
   return (
@@ -510,7 +513,7 @@ function MemberPage({ store, person, viewer, date, onBack }: { store: Store; per
       {tab === "day" && (
         <Card className="p-5">
           <h2 className="mb-3 text-sm font-semibold text-blue-950">Laporan {fmtDate(date)}</h2>
-          {report ? <ReportBody lines={reportLines(report, store.updates, store.tasks)} /> : <p className="text-sm text-slate-700">{`Tidak ada update pada tanggal ini${dayOff(person.id, date, store.off) ? ` (${dayOff(person.id, date, store.off)})` : ""}.`}</p>}
+          {lines.length ? <ReportBody lines={lines} /> : <p className="text-sm text-slate-700">{`Tidak ada update pada tanggal ini${dayOff(person.id, date, store.off) ? ` (${dayOff(person.id, date, store.off)})` : ""}.`}</p>}
         </Card>
       )}
       {tab === "week" && <PeriodView store={store} person={person} viewer={viewer} days={7} />}
@@ -560,10 +563,10 @@ function TaskDetail({ store, task: t, viewer }: { store: Store; task: Task; view
 // What the member worked on in the last N days, one row per task touched; each opens its detail.
 function PeriodView({ store, person, viewer, days }: { store: Store; person: Person; viewer: Person; days: number }) {
   const from = addDays(today, -(days - 1));
-  const k = kpi(person.id, store.tasks, store.updates, from, today, store.checkpoints);
+  const k = kpi(person.id, store.tasks, store.activity, from, today, store.checkpoints);
   const rows = store.tasks
     .filter((t) => t.assignee === person.id)
-    .map((t) => ({ t, ups: store.updates.filter((u) => u.task === t.id && u.date >= from).sort((a, b) => b.date.localeCompare(a.date)) }))
+    .map((t) => ({ t, ups: store.activity.filter((u) => u.task === t.id && u.date >= from).reverse() }))
     .filter((r) => r.ups.length);
   return (
     <div className="space-y-4">
@@ -588,7 +591,7 @@ function PeriodView({ store, person, viewer, days }: { store: Store; person: Per
                   <span className="font-medium text-blue-950">{t.title}</span>
                   {t.side && <Chip tone="gray">Sampingan</Chip>}
                   <StatusPill status={ups[0].status} />
-                  <span className="text-xs text-slate-700">{ups.length} laporan</span>
+                  <span className="text-xs text-slate-700">{ups.length} update</span>
                 </div>
                 <div className="mt-1 max-w-sm"><Progress value={ups[0].progress} /></div>
                 <p className="mt-1 line-clamp-2 text-sm text-slate-700 wrap-anywhere"><span className="text-xs text-slate-600">{fmtDate(ups[0].date)}:</span> {ups[0].note}</p>
@@ -631,7 +634,7 @@ function MemberTasks({ store, person, viewer }: { store: Store; person: Person; 
 function KpiView({ store, person }: { store: Store; person: Person }) {
   const [days, setDays] = useState<"30" | "90">("30");
   const from = addDays(today, -(Number(days) - 1));
-  const k = kpi(person.id, store.tasks, store.updates, from, today, store.checkpoints);
+  const k = kpi(person.id, store.tasks, store.activity, from, today, store.checkpoints);
   const pctOr = (v: number | null) => (v === null ? "–" : `${v}%`);
   return (
     <div className="space-y-4">
@@ -731,6 +734,7 @@ export function Members({ store, viewer }: Props) {
           <HolidayCalendar store={store} />
         </div>
       )}
+      {tab === "list" && <FormerMembers store={store} />}
       {tab === "list" &&
         (team.length === 0 ? (
           <Empty>Belum ada anggota. Tambahkan lewat tab “+ Tambah”.</Empty>
@@ -740,6 +744,31 @@ export function Members({ store, viewer }: Props) {
           </div>
         ))}
     </>
+  );
+}
+
+// Deactivated members, with the way back in. Their tasks stay in Tugas Tim.
+function FormerMembers({ store }: { store: Store }) {
+  const [error, setError] = useState("");
+  if (!store.former.length) return null;
+  return (
+    <Card className="mb-4 p-4">
+      <h2 className="text-sm font-semibold text-blue-950">Nonaktif ({store.former.length})</h2>
+      <ul className="divide-y divide-slate-900/5">
+        {store.former.map((p) => (
+          <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <span>{p.name} <span className="text-xs text-slate-700">· {p.title || ROLE_LABEL[p.role]} · {store.tasks.filter((t) => t.assignee === p.id && t.status !== "Selesai").length} tugas belum selesai</span></span>
+            <button
+              className={`${btnGhostCls} shrink-0 px-2.5 py-1 text-xs`}
+              onClick={async () => confirm(`Aktifkan lagi ${p.name}? Dia bisa masuk lagi dengan akun lamanya.`) && setError((await store.setActive(p.id, true)) ?? "")}
+            >
+              Aktifkan lagi
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+    </Card>
   );
 }
 

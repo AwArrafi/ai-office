@@ -1,6 +1,6 @@
 // Work recap: which progress updates match the filters. Pure, so it can be tested without the UI.
 import { jakartaDate } from "./kpi.ts";
-import { type Activity, addDays, type Checkpoint, NO_DUE, type Task, type TaskStatus, type TaskUpdate } from "./mock.ts";
+import { addDays, type Checkpoint, NO_DUE, type Task, type TaskStatus, type TaskUpdate } from "./mock.ts";
 import type { TaskLink } from "./store.ts";
 
 export type WorkFilter = { from: string; to: string; who: string; status: TaskStatus | "all"; kind: "all" | "main" | "side"; q: string };
@@ -18,7 +18,7 @@ export function workRows(tasks: Task[], updates: TaskUpdate[], f: WorkFilter): W
       (f.status === "all" || u.status === f.status) &&
       (f.kind === "all" || t.side === (f.kind === "side")) &&
       (!q || `${t.title} ${u.note}`.toLowerCase().includes(q)))
-    .sort((a, b) => b.u.date.localeCompare(a.u.date) || b.u.id - a.u.id);
+    .sort((a, b) => b.u.date.localeCompare(a.u.date) || Date.parse(b.u.createdAt) - Date.parse(a.u.createdAt) || b.u.id - a.u.id);
 }
 
 // One entry in a task's history: a sent update, or a file or tick on its own.
@@ -50,14 +50,25 @@ export function progressAt(at: string, checkpoints: Checkpoint[]): number | unde
   return total ? Math.floor((checkpoints.filter((c) => by(c.done_at)).length * 100) / total) : undefined;
 }
 
-// Days the assignee worked on a task: written updates, their own files and links, and their ticks.
-export function activity(tasks: Task[], updates: TaskUpdate[], links: TaskLink[], checkpoints: Checkpoint[]): Activity[] {
-  const who = new Map(tasks.map((t) => [t.id, t.assignee]));
-  return [
-    ...updates,
-    ...links.filter((l) => l.added_by === who.get(l.task_id)).map((l) => ({ task: l.task_id, date: jakartaDate(l.created_at) })),
-    ...checkpoints.filter((c) => c.done_at && c.done_by === who.get(c.task_id)).map((c) => ({ task: c.task_id, date: jakartaDate(c.done_at!) })),
-  ];
+// Everything the assignees did, oldest first per task: written updates, plus files and ticks sent without one
+// (those get a negative id and a generated note). Attachments and ticks by a leader are not the member's work.
+export function activity(tasks: Task[], updates: TaskUpdate[], links: TaskLink[], checkpoints: Checkpoint[]): TaskUpdate[] {
+  let id = 0;
+  return tasks.flatMap((t) => {
+    const own = checkpoints.filter((c) => c.task_id === t.id);
+    let last: Pick<TaskUpdate, "progress" | "status"> = { progress: 0, status: "Dikerjakan" };
+    return history(
+      updates.filter((u) => u.task === t.id),
+      links.filter((l) => l.task_id === t.id && l.added_by === t.assignee),
+      own.filter((c) => c.done_by === t.assignee),
+    ).reverse().map((e): TaskUpdate => {
+      if (e.u) return (last = e.u);
+      const progress = progressAt(e.at, own) ?? last.progress;
+      last = { progress, status: progress === 100 ? "Selesai" : last.status === "Selesai" ? "Dikerjakan" : last.status };
+      const note = [...e.files.map((f) => `📎 ${f.title}`), ...e.ticks.map((c) => `✓ Checkpoint selesai: ${c.title}`)].join(" · ");
+      return { id: --id, task: t.id, date: e.day, note, ...last, aiAssisted: false, createdAt: e.at };
+    });
+  });
 }
 
 export type Span = "month" | "week";

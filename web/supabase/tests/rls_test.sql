@@ -407,8 +407,8 @@ select t.ok(t.affected($$update plans set plan_end = '2026-12-31' where title = 
 select t.refused($$update plans set plan_start = '2026-05-01' where title = 'Kabel'$$, 'filling in half a schedule');
 select t.refused($$update plans set department_id = 2 where title = 'Kabel'$$, 'kadep moves a plan to another department');
 select t.refused(format('delete from plans where id = %s', :plan), 'kadep removes a plan that has tasks');
-select t.refused($$insert into tasks (title, assignee, start_date, due, plan_id) select 'Terlalu awal', '00000000-0000-0000-0000-0000000000a1', plan_start - 1, plan_start + 5, id from plans where title = 'Laptop'$$, 'a task starting before its RKA schedule');
-select t.ok(t.affected($$insert into tasks (title, assignee, start_date, due, plan_id) select 'Pas jadwal', '00000000-0000-0000-0000-0000000000a1', plan_start, plan_start + 5, id from plans where title = 'Laptop'$$) = 1, 'a task starting on its RKA schedule');
+select t.refused($$insert into tasks (title, assignee, start_date, due, plan_id) select 'Terlalu awal', '00000000-0000-0000-0000-0000000000a1', plan_start - 1, app.today() + 5, id from plans where title = 'Laptop'$$, 'a task starting before its RKA schedule');
+select t.ok(t.affected($$insert into tasks (title, assignee, start_date, due, plan_id) select 'Pas jadwal', '00000000-0000-0000-0000-0000000000a1', plan_start, app.today() + 5, id from plans where title = 'Laptop'$$) = 1, 'a task starting on its RKA schedule');
 select t.ok(t.affected($$delete from plans where title = 'Kabel'$$) = 1, 'kadep removes a plan nobody worked on');
 select t.ok(t.affected('delete from tasks') = 0, 'kadep cannot delete tasks');
 reset role;
@@ -421,6 +421,8 @@ delete from tasks where title in ('Server', 'Sampingan biasa', 'Pas jadwal'); de
 
 -- ------------------------------------------------ justification for late work
 reset role;
+-- Past dates only go in without a signed-in user, like in the SQL Editor.
+set request.jwt.claim.sub = '';
 insert into tasks (title, assignee, created_by, start_date, due) values ('Telat', :'staffA1', :'kadepA', app.today() - 5, app.today() - 1);
 insert into checkpoints (task_id, title, due, created_by) select id, 'Telat 1', app.today() - 2, :'kadepA' from tasks where title = 'Telat';
 \set who :staffA1
@@ -484,6 +486,58 @@ reset role;
 select t.ok(t.n($$select * from activity_logs where action = 'justifikasi_rka' and detail->>'judul' = 'RKA lewat'$$) = 1, 'an RKA justification is logged');
 delete from justifications where plan_id is not null; delete from plans;
 
+-- ------------------------------------------------ dates that cannot be worked around, and tasks saved in one go
+\set who :staffA1
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+insert into tasks (title, assignee, due) values ('Sampingan celah', auth.uid(), null);
+select t.refused($$insert into checkpoints (task_id, title, due) select id, 'Kemarin', app.today() - 1 from tasks where title = 'Sampingan celah'$$, 'a checkpoint dated in the past');
+insert into checkpoints (task_id, title, due) select id, x, app.today() from tasks, unnest(array['Beres', 'Telat', 'Belum']) x where tasks.title = 'Sampingan celah';
+reset role; set request.jwt.claim.sub = ''; update checkpoints set due = app.today() - 1 where title = 'Telat';
+set request.jwt.claim.sub = :'who'; set role authenticated;
+select t.ok(t.affected($$delete from checkpoints where title = 'Telat'$$) = 0, 'staff cannot remove their overdue checkpoint');
+select t.ok(t.affected($$delete from checkpoints where title = 'Belum'$$) = 1, 'staff still removes one that is not due yet');
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected($$delete from checkpoints where title = 'Telat'$$) = 0, 'nor can their kadep');
+select t.refused($$update tasks set due = app.today() - 1 where title = 'Sampingan celah'$$, 'giving a side task a deadline in the past');
+select t.refused($$insert into tasks (title, assignee, start_date, due) values ('Lampau', '00000000-0000-0000-0000-0000000000a1', app.today() - 9, app.today() - 1)$$, 'a new task with a deadline in the past');
+select t.ok(t.affected($$update tasks set due = app.today() where title = 'Sampingan celah'$$) = 1, 'a deadline of today is fine');
+reset role; set request.jwt.claim.sub = ''; update tasks set start_date = app.today() - 5, due = app.today() - 2 where title = 'Sampingan celah';
+set request.jwt.claim.sub = :'who'; set role authenticated;
+select t.ok(t.affected($$insert into checkpoints (task_id, title, due) select id, 'Susulan', due from tasks where title = 'Sampingan celah'$$) = 1, 'a late task can still get a checkpoint on its deadline');
+select t.ok(t.affected($$update tasks set description = 'x' where title = 'Sampingan celah'$$) = 1, 'a late task can still be edited');
+
+select public.create_tasks(array['00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2']::uuid[], 'Bareng', '', app.today(), app.today() + 5, null,
+  jsonb_build_array(jsonb_build_object('title', 'Satu', 'due', app.today() + 1), jsonb_build_object('title', 'Dua', 'due', app.today() + 2)));
+select t.ok(t.n($$select * from checkpoints c join tasks k on k.id = c.task_id where k.title = 'Bareng'$$) = 4, 'two people each get the task with both checkpoints');
+select t.refused($$select public.create_tasks(array['00000000-0000-0000-0000-0000000000a1']::uuid[], 'Gagal', '', app.today(), app.today() + 5, null, '[{"title": "", "due": "2099-01-01"}]')$$, 'a task with a broken checkpoint');
+select t.ok(t.n($$select * from tasks where title = 'Gagal'$$) = 0, 'and nothing of it is saved');
+select public.create_tasks(array['00000000-0000-0000-0000-0000000000a1']::uuid[], 'Polos', '', app.today(), app.today() + 5, null, '[]');
+select t.ok(t.n($$select * from tasks where title = 'Polos'$$) = 1, 'a task without checkpoints');
+select t.refused($$select public.create_tasks(array['00000000-0000-0000-0000-0000000000b1']::uuid[], 'X', '', app.today(), app.today() + 5, null, '[]')$$, 'kadep A creates a task for department B staff');
+\set who :staffA1
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.refused($$select public.create_tasks(array[auth.uid()], 'X', '', app.today(), app.today() + 5, null, '[]')$$, 'staff creates a task with a deadline for themself');
+
+-- ------------------------------------------------ a deactivated member
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+update profiles set active = false where id = '00000000-0000-0000-0000-0000000000a1';
+select t.ok(t.n($$select * from profiles where not active and id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'kadep still sees a deactivated member');
+select t.ok(t.n($$select * from tasks where title = 'Polos'$$) = 1, 'and their tasks');
+\set who :kadepB
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.n($$select * from profiles where not active and id = '00000000-0000-0000-0000-0000000000a1'$$) = 0, 'another kadep does not');
+\set who :kadepA
+reset role; set request.jwt.claim.sub = :'who';
+set role authenticated;
+select t.ok(t.affected($$update profiles set active = true where id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'kadep activates them again');
+
 -- ------------------------------------------------ anonymous visitor
 reset role; set request.jwt.claim.sub = '';
 set role anon;
@@ -492,5 +546,6 @@ select t.refused('select * from profiles', 'anonymous visitor reads people');
 select t.refused('select * from public.directory()', 'anonymous visitor reads the directory');
 select t.refused('select * from public.target_tasks()', 'anonymous visitor reads sub tasks');
 select t.refused('select * from plans', 'anonymous visitor reads plans');
+select t.refused($$select public.create_tasks('{}', 'x', '', app.today(), app.today(), null, '[]')$$, 'anonymous visitor creates tasks');
 reset role;
 \echo 'ALL RLS TESTS PASSED'

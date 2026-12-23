@@ -5,7 +5,8 @@ import { quietDays } from "./mock.ts";
 
 // 2026-12-07 is a Monday. Period Mon 7 – Fri 11 Dec, "today" = Mon 14 Dec.
 const t = (id, created, due, status = "Dikerjakan", side = false) => ({ id, assignee: "a", title: `T${id}`, description: "", created, due, status, progress: 0, side });
-const u = (task, date, status = "Dikerjakan") => ({ id: Math.random(), task, date, note: "x", progress: 50, status, aiAssisted: false });
+let seq = 0;
+const u = (task, date, status = "Dikerjakan") => ({ id: ++seq, task, date, note: "x", progress: 50, status, aiAssisted: false });
 const none = { holidays: [], absences: [] };
 
 test("on time, late, updates and blocked come from data", () => {
@@ -82,4 +83,15 @@ test("an update sent after the last checkpoint does not move the finish date", (
   assert.equal(doneDate(1, ups, []), "2026-12-13");
   assert.equal(doneDate(1, ups, [...cps, { task_id: 1, done_at: null }]), undefined);
   assert.deepEqual(lateTasks([t(1, "2026-12-01", "2026-12-11", "Selesai")], ups, "2026-12-07", "2026-12-14", cps), []);
+});
+
+test("a reopened task is no longer finished; finishing it again counts from then", () => {
+  const ups = [u(1, "2026-12-10", "Selesai"), u(1, "2026-12-11")];
+  assert.equal(doneDate(1, ups, []), undefined);
+  assert.equal(kpi("a", [t(1, "2026-12-01", "2026-12-10")], ups, "2026-12-01", "2026-12-14").onTime, null);
+  const again = [...ups, u(1, "2026-12-13", "Selesai"), u(1, "2026-12-14", "Selesai")];
+  assert.equal(doneDate(1, again, []), "2026-12-13");
+  assert.equal(kpi("a", [t(1, "2026-12-01", "2026-12-10", "Selesai")], again, "2026-12-01", "2026-12-14").avgLate, 3);
+  // Reopened and finished again on the same day.
+  assert.equal(doneDate(1, [...ups, u(1, "2026-12-11", "Selesai")], []), "2026-12-11");
 });

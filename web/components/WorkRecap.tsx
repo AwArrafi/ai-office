@@ -13,7 +13,7 @@ const short = (d: string) => day(d, { day: "numeric", month: "short" });
 const long = (d: string) => day(d, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const tasksIn = (rows: WorkRow[]) => new Set(rows.map((r) => r.t.id)).size;
 
-// What the team worked on, from the progress updates. Every number, chart and row follows the filters;
+// What the team worked on, from their updates, files and ticks. Every number, chart and row follows the filters;
 // clicking a day, status or member in a chart sets that filter.
 export function WorkRecap({ store, viewer }: { store: Store; viewer: Person }) {
   const [period, setPeriod] = useState<Period>("7");
@@ -25,10 +25,10 @@ export function WorkRecap({ store, viewer }: { store: Store; viewer: Person }) {
   const [q, setQ] = useState("");
 
   const team = visiblePeople(viewer, store.people);
-  const person = (id: string) => store.people.find((p) => p.id === id);
+  const person = (id: string) => [...store.people, ...store.former].find((p) => p.id === id);
   const range = period === "custom" ? custom : { from: addDays(today, 1 - Number(period)), to: today };
   const filter: WorkFilter = { ...range, who, status, kind, q };
-  const get = (patch: Partial<WorkFilter>) => workRows(store.tasks, store.updates, { ...filter, ...patch });
+  const get = (patch: Partial<WorkFilter>) => workRows(store.tasks, store.activity, { ...filter, ...patch });
   const scope = picked ? { from: picked, to: picked } : {};
 
   const rows = get(scope);
@@ -136,7 +136,7 @@ export function WorkRecap({ store, viewer }: { store: Store; viewer: Person }) {
           </table>
         </Card>
       )}
-      <p className="text-xs text-slate-700">Dihitung dari update progres yang dikirim anggota, bukan dari AI. Klik grafik untuk memfilter, klik lagi untuk batal.</p>
+      <p className="text-xs text-slate-700">Dihitung dari update, file, dan centang checkpoint yang dikirim anggota, bukan dari AI. Klik grafik untuk memfilter, klik lagi untuk batal.</p>
     </div>
   );
 }

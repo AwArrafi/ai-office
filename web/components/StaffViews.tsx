@@ -124,7 +124,7 @@ export function MyTasks({ store, viewer }: Props) {
 
   return (
     <>
-      <PageHeader title="Tugas Saya" desc="Yang penting tenggat terkejar. Update progres kapan saja: jadi riwayat pengerjaan yang bisa dilihat atasan. Tenggat diatur Kadep.">
+      <PageHeader title="Tugas Saya" desc={`Yang penting tenggat terkejar. Update progres kapan saja: jadi riwayat pengerjaan yang bisa dilihat atasan. Tenggat diatur ${viewer.role === "kadep" ? "Kadiv" : "Kadep"}.`}>
         <Tabs value={tab} onChange={setTab} items={[["open", `Aktif (${mine.filter((t) => t.status !== "Selesai").length})`], ["done", "Selesai"]]} />
       </PageHeader>
 

@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import type { View } from "@/app/page";
-import { ABSENCE_LABEL, type AbsenceKind, type DeskState, type Person, STATE_LABEL, deskState, reportLines, today, visiblePeople } from "@/lib/mock";
+import { ABSENCE_LABEL, type AbsenceKind, type DeskState, type Person, STATE_LABEL, deskState, lastUpdateOf, reportLines, today, visiblePeople } from "@/lib/mock";
 import type { Store } from "@/lib/store";
 import { planRows, rkaPct, type Room } from "@/lib/plans";
 import { Roadmap } from "./Roadmap";
@@ -74,7 +74,7 @@ export default function OfficeView({ store, viewer }: Props) {
 
 function Detail({ store, person, full, away, onClose }: { store: Store; person: Person; full: boolean; away?: string; onClose: () => void }) {
   const mine = store.tasks.filter((t) => t.assignee === person.id);
-  const report = store.reports.filter((r) => r.person === person.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const last = lastUpdateOf(person.id, store.tasks, store.activity);
   return (
     <div className="space-y-5 p-5">
       <div className="flex items-start gap-3">
@@ -111,12 +111,12 @@ function Detail({ store, person, full, away, onClose }: { store: Store; person: 
           </section>
           <section>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">Laporan terakhir</h3>
-            {report ? (
+            {last ? (
               <div className="rounded-xl bg-sky-50/70 p-3 text-sm">
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs text-slate-600">
-                  {fmtDate(report.date)}
+                  {fmtDate(last)}
                 </div>
-                <ReportBody lines={reportLines(report, store.updates, store.tasks)} />
+                <ReportBody lines={reportLines(person.id, last, store)} />
               </div>
             ) : (
               <p className="text-sm text-slate-600">Belum ada laporan.</p>
