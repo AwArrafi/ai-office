@@ -10,6 +10,8 @@ export const inputCls =
 export const selectCls = `${inputCls} select-chevron cursor-pointer appearance-none pr-9`;
 export const btnCls =
   "inline-flex items-center justify-center gap-1.5 rounded-xl bg-linear-to-r from-sky-600 to-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-blue-700/25 transition hover:from-sky-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-600/30 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
+// Small label above a group of controls in a toolbar.
+export const TOOL_LABEL = "mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500";
 export const btnGhostCls =
   "inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/70 bg-white/60 px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm backdrop-blur transition hover:bg-white/90 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-white/60";
 

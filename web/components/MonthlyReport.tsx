@@ -6,7 +6,7 @@ import { docx, type Picture } from "@/lib/docx";
 import { addDays, type Person, today } from "@/lib/mock";
 import { monthlyReport, monthName, unitName } from "@/lib/monthly";
 import type { Store } from "@/lib/store";
-import { btnGhostCls, inputCls } from "./ui";
+import { btnCls, btnGhostCls, inputCls, TOOL_LABEL } from "./ui";
 
 async function picture(image: Blob, draw?: (g: CanvasRenderingContext2D, w: number, h: number) => void): Promise<Picture> {
   const img = await createImageBitmap(image);
@@ -110,27 +110,27 @@ export function MonthlyReport({ store, viewer }: { store: Store; viewer: Person 
     }
   }
 
+  const hint = note || (cover ? "Sampul ini dipakai apa adanya untuk unduhan ini."
+    : standing ? "Sampul tetap dipakai, tulisan bulannya diganti otomatis."
+    : kadiv ? "Belum ada sampul tetap. Pilih gambar, lalu klik Jadikan sampul tetap." : "");
   return (
-    <div className="flex flex-wrap items-end gap-2 border-l border-slate-900/15 pl-4">
-      <label className="text-xs font-medium text-slate-700">
-        Laporan bulanan (Word)
-        <input type="month" value={month} max={thisMonth} onChange={(e) => e.target.value && setMonth(e.target.value)} className={`${inputCls} mt-1 sm:w-44`} />
-      </label>
-      <label className={`${btnGhostCls} cursor-pointer focus-within:outline-2 focus-within:outline-blue-600`} title={cover?.name}>
-        {cover ? `Sampul: ${cover.name.length > 18 ? `${cover.name.slice(0, 15)}…` : cover.name}` : standing ? "Pakai sampul lain" : "Pilih sampul (opsional)"}
-        <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { pickCover(e.target.files?.[0]); e.target.value = ""; }} />
-      </label>
-      {cover && kadiv && <button className={btnGhostCls} onClick={keepCover} disabled={busy}>Jadikan sampul tetap</button>}
-      {cover && <button className="text-xs font-medium text-slate-600 hover:underline" onClick={() => setCover(null)}>Batal</button>}
-      <button className={btnGhostCls} onClick={download} disabled={busy || !/^\d{4}-\d{2}$/.test(month) || month > thisMonth}>
-        {busy ? "Memproses…" : "Unduh laporan Word"}
-      </button>
-      <p className="w-full text-xs text-slate-600" role="status">
-        {error ? <span className="text-red-700">{error}</span>
-          : note || (cover ? "Sampul ini dipakai apa adanya untuk unduhan ini."
-            : standing ? "Sampul tetap dipakai, tulisan bulannya diganti otomatis."
-            : kadiv ? "Belum ada sampul tetap. Pilih gambar lalu klik Jadikan sampul tetap." : "")}
-      </p>
+    <div className="min-w-0">
+      <label htmlFor="report-month" className={TOOL_LABEL}>Laporan bulanan (Word)</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id="report-month" type="month" value={month} max={thisMonth} onChange={(e) => e.target.value && setMonth(e.target.value)} className={`${inputCls} sm:w-44`} />
+        <label className={`${btnGhostCls} cursor-pointer border-slate-300/70 focus-within:outline-2 focus-within:outline-blue-600`} title={cover?.name}>
+          {cover ? `Sampul: ${cover.name.length > 18 ? `${cover.name.slice(0, 15)}…` : cover.name}` : standing ? "Pakai sampul lain" : "Pilih sampul"}
+          <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { pickCover(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+        {cover && kadiv && <button className={`${btnGhostCls} border-slate-300/70`} onClick={keepCover} disabled={busy}>Jadikan sampul tetap</button>}
+        {cover && <button className="px-1 text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline" onClick={() => setCover(null)}>Batal</button>}
+        <button className={btnCls} onClick={download} disabled={busy || !/^\d{4}-\d{2}$/.test(month) || month > thisMonth}>
+          {busy ? "Memproses…" : "Unduh Word"}
+        </button>
+      </div>
+      {(error || hint) && (
+        <p className={`mt-2 text-xs ${error ? "text-red-700" : "text-slate-600"}`} role={error ? "alert" : "status"}>{error || hint}</p>
+      )}
     </div>
   );
 }

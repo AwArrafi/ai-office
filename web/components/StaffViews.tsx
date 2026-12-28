@@ -10,7 +10,8 @@ import {
 } from "./ui";
 import { isDirection, TaskLinks } from "./TaskLinks";
 import { CheckpointChip, Checkpoints, ReasonInput, TaskJustification } from "./Checkpoints";
-import { PeriodFilter, PeriodHead, usePeriods } from "./Periods";
+import { KindSelect, ofKind, PeriodFilter, PeriodHead, usePeriods } from "./Periods";
+import { TaskCalendar } from "./TaskCalendar";
 import { RoomBoard } from "./Rooms";
 import { awaitsReply } from "./Comments";
 import { Timeline } from "./Timeline";
@@ -111,6 +112,7 @@ export function MyTasks({ store, viewer }: Props) {
   const [tab, setTab] = useState<"open" | "done">("open");
   const [openId, setOpenId] = useState<number | null>(null);
   const [reporting, setReporting] = useState<number | null>(null);
+  const [layout, setLayout] = useState<"list" | "calendar">("list");
   const mine = store.tasks.filter((t) => t.assignee === viewer.id);
   const shown = mine.filter((t) => (tab === "done") === (t.status === "Selesai"));
   const { by, periods, total, toggle, filter } = usePeriods(shown, mine, tab === "open");
@@ -134,9 +136,29 @@ export function MyTasks({ store, viewer }: Props) {
         </Card>
       )}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44"><PeriodFilter {...filter} /></div>
+      <div className="mb-4 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44">
+        <Tabs value={layout} onChange={setLayout} items={[["list", "Daftar"], ["calendar", "Kalender"]]} />
+        {layout === "list" && <PeriodFilter {...filter} />}
+      </div>
 
-      {periods.length === 0 ? (
+      {layout === "calendar" ? (
+        <TaskCalendar
+          store={store}
+          tasks={shown.filter((t) => ofKind(t, filter.kind))}
+          filters={<KindSelect kind={filter.kind} setKind={filter.setKind} />}
+          detail={(t) => (
+            <div className="space-y-4">
+              {t.description && <p className="text-sm text-slate-700">{t.description}</p>}
+              <div className="max-w-md"><Progress value={t.progress} /></div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <UpdateBadge task={t} updates={store.activity} off={store.off} />
+                <button className={btnCls} onClick={() => report(t.id)}>{t.status === "Selesai" || updatedToday(t.id, store.activity) ? "+ Update baru" : "Update progres"}</button>
+              </div>
+              <div className="border-t border-slate-900/5 pt-4"><Timeline store={store} task={t.id} me={t.assignee} /></div>
+            </div>
+          )}
+        />
+      ) : periods.length === 0 ? (
         <Empty>
           {tab === "open" ? "Tidak ada tugas aktif" : "Belum ada tugas selesai"}{shown.length > 0 && " di periode ini"}.
           {total > 0 && <> Ada {total} di tab {tab === "open" ? "Selesai" : "Aktif"}.</>}

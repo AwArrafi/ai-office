@@ -9,7 +9,7 @@ const ANY: PeriodPick = { year: "", month: "", week: "" };
 // Kind of task: an RKA line's, added by the member themself, or given by a leader outside the RKA.
 export type Kind = "all" | "rka" | "side" | "other";
 const KINDS: [Kind, string][] = [["all", "Semua jenis"], ["rka", "Tugas RKA"], ["side", "Tugas sampingan"], ["other", "Tugas lain (non-RKA)"]];
-const ofKind = (t: Task, k: Kind) => k === "all" || (k === "rka" ? t.plan !== null : k === "side" ? t.side : t.plan === null && !t.side);
+export const ofKind = (t: Task, k: Kind) => k === "all" || (k === "rka" ? t.plan !== null : k === "side" ? t.side : t.plan === null && !t.side);
 
 // Tasks per month or week of their deadline, narrowed to a chosen year, month or week. The counts come from `all`,
 // so a status filter does not change them. Periods start open when one was chosen, or when they are current or hold
@@ -59,9 +59,7 @@ export function PeriodFilter({ by, setBy, pick, setPick, kind, setKind, all }: {
           <option key={m} value={m}>{new Date(`2026-${m}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long" })}</option>
         ))}
       </select>
-      <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} className={selectCls} aria-label="Pilih jenis tugas">
-        {KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-      </select>
+      <KindSelect kind={kind} setKind={setKind} />
       {by === "week" && (
         <select value={pick.week} onChange={(e) => setPick({ ...pick, week: e.target.value })} className={selectCls} aria-label="Pilih minggu">
           <option value="">Semua minggu</option>
@@ -69,6 +67,14 @@ export function PeriodFilter({ by, setBy, pick, setPick, kind, setKind, all }: {
         </select>
       )}
     </>
+  );
+}
+
+export function KindSelect({ kind, setKind }: { kind: Kind; setKind: (k: Kind) => void }) {
+  return (
+    <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} className={selectCls} aria-label="Pilih jenis tugas">
+      {KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+    </select>
   );
 }
 

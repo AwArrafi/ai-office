@@ -7,9 +7,10 @@ import { leads, ABSENCE_LABEL, type AbsenceKind, NO_DUE, type Person, addDays, R
 import { daysBetween, doneDate, kpi } from "@/lib/kpi";
 import { parseRecap } from "@/lib/recap";
 import type { LogEntry, RecapDays, Store } from "@/lib/store";
-import { confirmSchedule, AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody } from "./ui";
+import { confirmSchedule, AiBadge, Avatar, Card, Chip, DOT, Due, Empty, PageHeader, Progress, Stat, StateDot, StatusPill, Tabs, UpdateBadge, btnCls, btnGhostCls, fmtDate, inputCls, selectCls, ReportBody, TOOL_LABEL } from "./ui";
 import { TaskLinks } from "./TaskLinks";
-import { PeriodFilter, PeriodHead, usePeriods } from "./Periods";
+import { KindSelect, ofKind, PeriodFilter, PeriodHead, usePeriods } from "./Periods";
+import { TaskCalendar } from "./TaskCalendar";
 import { PlanSelect, PlansPanel } from "./Plans";
 import { CheckpointChip, CheckpointFields, Checkpoints, readySteps, type Step, TaskJustification } from "./Checkpoints";
 import { Timeline } from "./Timeline";
@@ -212,36 +213,52 @@ export function TeamTasks({ store, viewer }: Props) {
   const [showForm, setShowForm] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [view, setView] = useState<"plans" | "tasks">("tasks");
+  const [layout, setLayout] = useState<"list" | "calendar">("list");
+  const [newDue, setNewDue] = useState<string | undefined>();
   const all = store.tasks.filter((t) => ids.has(t.assignee) && (who === "all" || t.assignee === who));
   const shown = all.filter((t) => (status === "all" ? true : status === "open" ? t.status !== "Selesai" : t.status === status));
   const { by, periods, total, toggle, filter } = usePeriods(shown, all);
+  // Shared by the list's filter row and the calendar's toolbar.
+  const pickMember = (
+    <select value={who} onChange={(e) => setWho(e.target.value)} className={selectCls} aria-label="Filter anggota">
+      <option value="all">Semua anggota</option>
+      {members.map((p) => <option key={p.id} value={p.id}>{nameOf(store, p.id)}</option>)}
+    </select>
+  );
+  const pickStatus = (
+    <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={selectCls} aria-label="Filter status">
+      <option value="open">Belum selesai</option>
+      <option value="all">Semua status</option>
+      {STATUSES.map((s) => <option key={s}>{s}</option>)}
+    </select>
+  );
 
   return (
     <>
       <PageHeader title="Tugas Tim" desc="Yang dipantau tenggat; update progres dari anggota jadi riwayat pengerjaan. Klik baris untuk detailnya.">
         <div className="flex flex-wrap items-center gap-3">
           <Tabs value={view} onChange={setView} items={[["plans", `RKA (${store.plans.length})`], ["tasks", "Tugas"]]} />
-          {view === "tasks" && <button className={btnCls} onClick={() => setShowForm((v) => !v)}>{showForm ? "Tutup" : "+ Tugas baru"}</button>}
+          {view === "tasks" && (layout === "list" || showForm) && <button className={btnCls} onClick={() => { setNewDue(undefined); setShowForm((v) => !v); }}>{showForm ? "Tutup" : "+ Tugas baru"}</button>}
         </div>
       </PageHeader>
 
       {view === "plans" ? <PlansPanel store={store} viewer={viewer} team={team} /> : <>
-      {showForm && <NewTask store={store} team={team} onDone={() => setShowForm(false)} />}
+      {showForm && <NewTask key={newDue} store={store} team={team} due={newDue} onDone={() => setShowForm(false)} />}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44">
-        <select value={who} onChange={(e) => setWho(e.target.value)} className={selectCls} aria-label="Filter anggota">
-          <option value="all">Semua anggota</option>
-          {members.map((p) => <option key={p.id} value={p.id}>{nameOf(store, p.id)}</option>)}
-        </select>
-        <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={selectCls} aria-label="Filter status">
-          <option value="open">Belum selesai</option>
-          <option value="all">Semua status</option>
-          {STATUSES.map((s) => <option key={s}>{s}</option>)}
-        </select>
-        <PeriodFilter {...filter} />
+      <div className="mb-4 flex flex-wrap items-center gap-2 [&>select]:w-full sm:[&>select]:w-44">
+        <Tabs value={layout} onChange={setLayout} items={[["list", "Daftar"], ["calendar", "Kalender"]]} />
+        {layout === "list" && <>{pickMember}{pickStatus}<PeriodFilter {...filter} /></>}
       </div>
-
-      {periods.length === 0 ? (
+      {layout === "calendar" ? (
+        <TaskCalendar
+          store={store}
+          tasks={shown.filter((t) => ofKind(t, filter.kind))}
+          who
+          onAdd={(due) => { setNewDue(due); setShowForm(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          filters={<>{pickMember}{pickStatus}<KindSelect kind={filter.kind} setKind={filter.setKind} /></>}
+          detail={(t) => <TeamTaskDetail store={store} viewer={viewer} task={t} members={members} locked={locked(t)} />}
+        />
+      ) : periods.length === 0 ? (
         <Empty>
           Tidak ada tugas yang cocok.
           {total > 0 && <> Ada {total} tugas dengan status lain. <button type="button" className="font-semibold text-blue-700 hover:underline" onClick={() => setStatus("all")}>Tampilkan semua status</button></>}
@@ -286,32 +303,7 @@ export function TeamTasks({ store, viewer }: Props) {
                   {openId === t.id && (
                     <tr className="bg-white/30">
                       <td colSpan={6} className="px-4 py-4">
-                        <div className="space-y-4">
-                          {/* settings in one row: schedule, RKA */}
-                          <fieldset disabled={locked(t)} className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-[2fr_1fr]">
-                            {t.description && <p className="text-sm text-slate-700 sm:col-span-2">{t.description}</p>}
-                            <ScheduleEditor store={store} id={t.id} start={t.created} due={t.due} />
-                            <label className="block text-xs font-medium text-slate-700">
-                              RKA
-                              <div className="mt-1"><PlanSelect store={store} dept={members.find((p) => p.id === t.assignee)?.department_id ?? null} value={t.plan} onChange={(v) => store.setTaskPlan(t.id, v)} /></div>
-                            </label>
-                          </fieldset>
-                          <div className="grid gap-4 md:grid-cols-2">
-                            <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
-                              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Checkpoint</h3>
-                              <Checkpoints store={store} task={t.id} canPlan={!locked(t)} canTick={!locked(t)} />
-                            </section>
-                            <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
-                              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat update</h3>
-                              <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
-                              <Timeline store={store} task={t.id} me={viewer.id} />
-                            </section>
-                          </div>
-                          <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
-                            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Lampiran</h3>
-                            <TaskLinks store={store} task={t.id} me={viewer.id} leader />
-                          </section>
-                        </div>
+                        <TeamTaskDetail store={store} viewer={viewer} task={t} members={members} locked={locked(t)} />
                       </td>
                     </tr>
                   )}
@@ -324,6 +316,38 @@ export function TeamTasks({ store, viewer }: Props) {
       )}
       </>}
     </>
+  );
+}
+
+// What a leader sees and changes on one task: schedule, RKA, checkpoints, history, attachments.
+function TeamTaskDetail({ store, viewer, task: t, members, locked }: { store: Store; viewer: Person; task: Task; members: Person[]; locked: boolean }) {
+  return (
+    <div className="space-y-4">
+      {/* settings in one row: schedule, RKA */}
+      <fieldset disabled={locked} className="grid gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 p-4 sm:grid-cols-[2fr_1fr]">
+        {t.description && <p className="text-sm text-slate-700 sm:col-span-2">{t.description}</p>}
+        <ScheduleEditor store={store} id={t.id} start={t.created} due={t.due} />
+        <label className="block text-xs font-medium text-slate-700">
+          RKA
+          <div className="mt-1"><PlanSelect store={store} dept={members.find((p) => p.id === t.assignee)?.department_id ?? null} value={t.plan} onChange={(v) => store.setTaskPlan(t.id, v)} /></div>
+        </label>
+      </fieldset>
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Checkpoint</h3>
+          <Checkpoints store={store} task={t.id} canPlan={!locked} canTick={!locked} />
+        </section>
+        <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Riwayat update</h3>
+          <div className="mb-3"><TaskJustification store={store} task={t.id} /></div>
+          <Timeline store={store} task={t.id} me={viewer.id} />
+        </section>
+      </div>
+      <section className="rounded-xl border border-slate-200/70 bg-slate-50/80 p-4">
+        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-700">Lampiran</h3>
+        <TaskLinks store={store} task={t.id} me={viewer.id} leader />
+      </section>
+    </div>
   );
 }
 
@@ -366,11 +390,11 @@ function ScheduleEditor({ store, id, start, due }: { store: Store; id: number; s
   );
 }
 
-function NewTask({ store, team, onDone }: { store: Store; team: Person[]; onDone: () => void }) {
+function NewTask({ store, team, due: dueOn, onDone }: { store: Store; team: Person[]; due?: string; onDone: () => void }) {
   const [title, setTitle] = useState("");
   const [assignee, setAssignee] = useState(team[0]?.id ?? "");
   const [start, setStart] = useState(today);
-  const [due, setDue] = useState(inDays(7));
+  const [due, setDue] = useState(dueOn ?? inDays(7));
   const [description, setDescription] = useState("");
   const [plan, setPlan] = useState<number | null>(null);
   const [steps, setSteps] = useState<Step[]>([]);
@@ -450,15 +474,16 @@ export function TeamReports({ store, viewer }: Props) {
   const upTo = store.activity.filter((u) => u.date <= date);
   return (
     <>
-      <PageHeader title="Laporan Tim" desc={`${done} dari ${team.length} anggota update pada ${fmtDate(date)} · klik kartu untuk detail`}>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className="text-xs font-medium text-slate-700">
-            Kartu per tanggal
-            <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className={`${inputCls} mt-1 sm:w-44`} />
-          </label>
-          <MonthlyReport store={store} viewer={viewer} />
-        </div>
-      </PageHeader>
+      <PageHeader title="Laporan Tim" desc={`${done} dari ${team.length} anggota update pada ${fmtDate(date)} · klik kartu untuk detail`} />
+      {/* Toolbar: each group is a label over one row of controls, so the rows line up whatever text sits below. */}
+      <Card className="mb-6 flex flex-wrap items-start gap-x-8 gap-y-5 p-4">
+        <label className="block">
+          <span className={TOOL_LABEL}>Kartu per tanggal</span>
+          <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className={`${inputCls} sm:w-44`} />
+        </label>
+        <div className="hidden self-stretch border-l border-slate-900/10 sm:block" aria-hidden />
+        <MonthlyReport store={store} viewer={viewer} />
+      </Card>
       {team.length === 0 ? (
         <Empty>Belum ada anggota.</Empty>
       ) : (
