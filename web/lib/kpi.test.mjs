@@ -54,17 +54,12 @@ test("quiet days count workdays since the last update, minus holidays and approv
   assert.equal(quietDays(t(3, "2026-12-01", "2026-12-31", "Selesai"), [], none, "2026-12-14"), 0);
 });
 
-test("checkpoints on time: ticked by their date; open past-due ones are missed; future ones wait", () => {
-  const cp = (id, due, done_at = null) => ({ id, task_id: 1, title: `C${id}`, due, done_at, done_by: null });
-  const checkpoints = [
-    cp(1, "2026-12-08", "2026-12-08T09:00:00Z"), // on time
-    cp(2, "2026-12-09", "2026-12-10T02:00:00Z"), // a day late
-    cp(3, "2026-12-10"), // never ticked: missed
-    cp(4, "2026-12-14"), // due today, still open: not counted yet
-  ];
-  const k = kpi("a", [t(1, "2026-12-07", "2026-12-31")], [], "2026-12-07", "2026-12-14", checkpoints);
-  assert.equal(k.checkpointOnTime, 33);
-  assert.equal(kpi("a", [t(1, "2026-12-07", "2026-12-31")], [], "2026-12-07", "2026-12-14").checkpointOnTime, null);
+test("a late checkpoint does not touch the KPI, only the task's own deadline does", () => {
+  const cp = (due, done_at) => ({ task_id: 1, due, done_at });
+  const run = (...cps) => kpi("a", [t(1, "2026-12-07", "2026-12-11", "Selesai")], [], "2026-12-07", "2026-12-14", cps);
+  const punctual = run(cp("2026-12-10", "2026-12-10T02:00:00Z"));
+  assert.equal(punctual.onTime, 100);
+  assert.deepEqual(run(cp("2026-12-08", "2026-12-10T02:00:00Z")), punctual);
 });
 
 test("late tasks: open past the deadline, or finished late in the period", () => {

@@ -182,7 +182,7 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Contoh: Target "Digitalisasi arsip 2027" → Tugas "Scan arsip 2020" → Checkpoint "Gedung A selesai (15 Jan)", "Gedung B selesai (31 Jan)".
 - Tugas yang punya checkpoint: progres % dihitung otomatis dari checkpoint yang selesai. Tugas tanpa checkpoint: progres diisi staff seperti sekarang.
 - Checkpoint dibuat pimpinan saat memberi tugas (atau sesudahnya di detail tugas); staff hanya boleh menambah di tugas sampingannya sendiri. [DECIDED 14 Des 2026]
-- Tanggal checkpoint tidak boleh melewati tenggat tugas (dicek di form). Tugas telat hanya dinilai dari tenggat; checkpoint terlewat cuma peringatan dan masuk KPI "Checkpoint tepat waktu". [DECIDED 16 Des 2026]
+- Tanggal checkpoint tidak boleh melewati tenggat tugas (dicek di form). Tugas telat hanya dinilai dari tenggat; checkpoint terlewat cuma peringatan dan **tidak memengaruhi KPI** [DECIDED 23 Des 2026, menggantikan KPI "Checkpoint tepat waktu"].
 - Target dibuat Kadiv (seluruh divisi atau departemen mana pun) dan Kadep (departemennya sendiri). Checkpoint selalu opsional. [DECIDED 14 Des 2026]
 - Centang checkpoint: pemegang tugas atau atasannya (fungsi `tick_checkpoint`). Semua dicentang = Selesai; batal centang membuka lagi tugasnya. Update progres staff tidak bisa menimpa progres dari checkpoint.
 - Tidak ada edit target/checkpoint: hapus lalu buat ulang. Progres target = rata-rata progres tugas yang dikaitkan; menghapus target tidak menghapus tugasnya.
@@ -193,13 +193,13 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 | Tugas selesai | jumlah tugas Selesai di periode |
 | Tepat waktu | % tugas selesai ≤ tenggat |
 | Rata-rata telat | hari lewat tenggat, untuk tugas yang telat |
-| Checkpoint tepat waktu | % checkpoint dicentang ≤ tanggal targetnya |
 | Kedisiplinan lapor | hari ada laporan ÷ hari kerja |
 | Terkendala | jumlah tugas yang pernah berstatus Terkendala |
 | Tugas sampingan | jumlah tugas yang ditambah sendiri |
 
 - **Tanggal selesai** (23 Des 2026): checkpoint terakhir dicentang, atau tanpa checkpoint, update yang membuat tugas jadi Selesai. Tugas yang **dibuka lagi** tidak dihitung selesai; kalau diselesaikan lagi, yang dipakai tanggal selesai yang baru.
-- **Jumlah update** menghitung catatan tertulis, file, dan centang checkpoint dari pengerjanya sendiri, sama dengan "Update hari ini" di Ringkasan dan Laporan Tim serta Rekap Pekerjaan.
+- **Checkpoint tidak memengaruhi KPI** [DECIDED 23 Des 2026]; yang dilihat selesai atau tidaknya pekerjaan. Checkpoint hanya alat bantu progres.
+- **Jumlah update** di kartu, Mingguan, dan Bulanan menghitung catatan tertulis, file, dan centang checkpoint dari pengerjanya sendiri (di tab KPI hanya catatan tertulis), sama dengan "Update hari ini" di Ringkasan dan Laporan Tim serta Rekap Pekerjaan.
 
 ## 12.5 Tugas Tim (pimpinan)
 - Bagian atas: **"Perlu perhatian"**, yaitu tugas lewat tenggat, tanpa laporan 2 hari kerja, Terkendala, atau checkpoint terlewat. Pimpinan langsung tahu harus menanyakan apa ke siapa.
@@ -271,7 +271,7 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - **RKA = tugas inti** [DECIDED 17 Des 2026, menggantikan lapisan "Tugas inti"/"Target" §12.3]: satu uraian kegiatan RKA (`plans`) = satu tugas inti departemen. Persentasenya = rata-rata progres tugas anggota di bawahnya, tanpa bobot. Persentase departemen = rata-rata RKA yang sudah dibuat tugas. Tabel `targets` dibiarkan, tetapi tidak dipakai aplikasi lagi.
 - **Yang dihitung di persentase RKA** [DECIDED sementara, 23 Des 2026]: hanya tugas yang terhubung ke RKA (`tasks.plan_id`). Tugas sampingan dan tugas pimpinan tanpa RKA **tidak ikut**. Staff tidak bisa menghubungkan tugas sampingannya ke RKA (ditolak database); Kadep/Kadiv bisa, lewat pilihan RKA di detail tugas, dan sejak itu tugasnya ikut dihitung (label "Sampingan" tetap). Untuk KPI orangnya, semua tugas tetap masuk hitungan selesai, aktif, dan jumlah update; tepat waktu hanya dinilai pada tugas yang punya tenggat dan checkpoint yang bertanggal.
 - **Tanggal mulai dan tenggat ditetapkan Kadep/Kadiv** per tugas, **sekali saja** [DECIDED 18 Des 2026]: setelah pop up peringatan, keduanya terkunci untuk siapa pun (ditegakkan di database) supaya KPI tidak bisa diubah-ubah. Tugas sampingan boleh diberi tenggat satu kali.
-- **Justifikasi keterlambatan** [DECIDED 18 Des 2026]: checkpoint yang dicentang lewat tanggalnya, atau tugas yang diselesaikan lewat tenggat, wajib diberi alasan dulu oleh staff atau atasannya (ditegakkan di database). Satu justifikasi per checkpoint/tugas, terkunci setelah dikirim, tercatat di log. Tidak ada terima/tolak: pekerjaannya tetap dihitung telat di KPI, justifikasi hanya keterangan.
+- **Justifikasi keterlambatan** [DECIDED 18 Des 2026]: checkpoint yang dicentang lewat tanggalnya, atau tugas yang diselesaikan lewat tenggat, wajib diberi alasan dulu oleh staff atau atasannya (ditegakkan di database). Satu justifikasi per checkpoint/tugas, terkunci setelah dikirim, tercatat di log. Tidak ada terima/tolak: tugas yang telat tetap dihitung telat di KPI, justifikasi hanya keterangan.
 - **Kolom Justifikasi di RKA** [DECIDED 23 Des 2026]: RKA yang lewat akhir jadwalnya (belum selesai, belum dibuat tugas, atau selesai sesudahnya) ditandai "Lewat jadwal" dan perlu alasan dari Kadep departemennya atau Kadiv. Satu per RKA, terkunci setelah dikirim, tercatat di log (`justifikasi_rka`), terbaca oleh anggota departemen di tabel Roadmap. Tidak memblokir pekerjaan dan tidak mengubah KPI.
 - **Tanggal tidak bisa diakali** (23 Des 2026, ditegakkan di database): tenggat baru tidak boleh sebelum hari ini; checkpoint baru juga tidak, kecuali di tugas yang sudah lewat tenggat (tanggalnya = tenggat itu). Checkpoint yang sudah lewat tanggalnya tidak bisa dihapus siapa pun, hanya dicentang dengan justifikasi. Tugas dan checkpoint-nya disimpan sekaligus: berhasil semua atau tidak sama sekali.
 - **Tugas tidak boleh mulai sebelum jadwal RKA-nya** [DECIDED 18 Des 2026] (ditegakkan di database). Tenggat boleh melewati akhir jadwal RKA; telat tetap dinilai dari tenggat tugas. Ketepatan waktu dinilai dari tenggat itu; jadwal RKA hanya pedoman dan tidak dipakai menilai. Penetapan tercatat di log.

@@ -634,7 +634,7 @@ function MemberTasks({ store, person, viewer }: { store: Store; person: Person; 
 function KpiView({ store, person }: { store: Store; person: Person }) {
   const [days, setDays] = useState<"30" | "90">("30");
   const from = addDays(today, -(Number(days) - 1));
-  const k = kpi(person.id, store.tasks, store.activity, from, today, store.checkpoints);
+  const k = kpi(person.id, store.tasks, store.updates, from, today, store.checkpoints);
   const pctOr = (v: number | null) => (v === null ? "–" : `${v}%`);
   return (
     <div className="space-y-4">
@@ -644,10 +644,9 @@ function KpiView({ store, person }: { store: Store; person: Person }) {
         <Stat label="Lewat tenggat sekarang" value={k.overdue} tone={k.overdue ? "red" : "default"} hint="belum selesai, tenggat sudah lewat" />
         <Stat label="Selesai tepat waktu" value={pctOr(k.onTime)} hint="dari tugas selesai yang punya tenggat" />
         <Stat label="Rata-rata telat" value={k.avgLate === null ? "–" : `${k.avgLate} hari`} tone={k.avgLate ? "amber" : "default"} hint="untuk tugas yang lewat tenggat" />
-        <Stat label="Jumlah update" value={k.updates} hint="info saja, bukan kewajiban harian" />
+        <Stat label="Jumlah update" value={k.updates} hint="catatan tertulis; info saja, bukan kewajiban harian" />
         <Stat label="Pernah terkendala" value={k.blocked} tone={k.blocked ? "amber" : "default"} />
         <Stat label="Tugas sampingan" value={k.side} hint="ditambah sendiri" />
-        <Stat label="Checkpoint tepat waktu" value={pctOr(k.checkpointOnTime)} hint="dicentang paling lambat tanggalnya" />
       </div>
       <p className="text-xs text-slate-700">{fmtDate(from)} – {fmtDate(today)}. Dihitung dari data tugas dan update, bukan dari AI. Ini bahan diskusi, bukan nilai akhir.</p>
     </div>
