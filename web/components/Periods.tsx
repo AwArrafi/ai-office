@@ -6,6 +6,10 @@ import { Chip, fmtDate, selectCls, Tabs } from "./ui";
 type Period = { start: string; tasks: Task[]; total: number; done: number; late: number; open: boolean };
 
 const ANY: PeriodPick = { year: "", month: "", week: "" };
+// Kind of task: an RKA line's, added by the member themself, or given by a leader outside the RKA.
+export type Kind = "all" | "rka" | "side" | "other";
+const KINDS: [Kind, string][] = [["all", "Semua jenis"], ["rka", "Tugas RKA"], ["side", "Tugas sampingan"], ["other", "Tugas lain (non-RKA)"]];
+const ofKind = (t: Task, k: Kind) => k === "all" || (k === "rka" ? t.plan !== null : k === "side" ? t.side : t.plan === null && !t.side);
 
 // Tasks per month or week of their deadline, narrowed to a chosen year, month or week. The counts come from `all`,
 // so a status filter does not change them. Periods start open when one was chosen, or when they are current or hold
@@ -14,11 +18,13 @@ const ANY: PeriodPick = { year: "", month: "", week: "" };
 export function usePeriods(shown: Task[], all: Task[], active = false) {
   const [by, setBy] = useState<Span>("month");
   const [pick, setPick] = useState(ANY);
+  const [kind, setKind] = useState<Kind>("all");
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const chosen = !!(pick.year || pick.month || pick.week);
-  const key = (start: string) => [by, active, pick.year, pick.month, pick.week, start].join();
-  const inside = all.filter((t) => inPeriod(t.due, pick));
-  const periods: Period[] = byDue(shown.filter((t) => inPeriod(t.due, pick)), by).map((g) => {
+  const key = (start: string) => [by, active, pick.year, pick.month, pick.week, kind, start].join();
+  const fits = (t: Task) => inPeriod(t.due, pick) && ofKind(t, kind);
+  const inside = all.filter(fits);
+  const periods: Period[] = byDue(shown.filter(fits), by).map((g) => {
     const whole = inside.filter((t) => spanOf(t.due, by) === g.start);
     const late = whole.filter((t) => t.status !== "Selesai" && t.due < today).length;
     return { ...g, total: whole.length, done: whole.filter((t) => t.status === "Selesai").length, late, open: toggled[key(g.start)] ?? (active || chosen || late > 0 || g.start === spanOf(today, by)) };
@@ -28,12 +34,14 @@ export function usePeriods(shown: Task[], all: Task[], active = false) {
     by, periods,
     total: inside.length, // tasks in the chosen period, whatever their status
     toggle: (p: Period) => setToggled({ ...toggled, [key(p.start)]: !p.open }),
-    filter: { by, setBy, pick, setPick, all },
+    filter: { by, setBy, pick, setPick, kind, setKind, all },
   };
 }
 
 // Month or week grouping, then the year, month and (per week) week to show. Meant for a flex row.
-export function PeriodFilter({ by, setBy, pick, setPick, all }: { by: Span; setBy: (by: Span) => void; pick: PeriodPick; setPick: (p: PeriodPick) => void; all: Task[] }) {
+export function PeriodFilter({ by, setBy, pick, setPick, kind, setKind, all }: {
+  by: Span; setBy: (by: Span) => void; pick: PeriodPick; setPick: (p: PeriodPick) => void; kind: Kind; setKind: (k: Kind) => void; all: Task[];
+}) {
   const dues = all.map((t) => t.due).filter((d) => d !== NO_DUE);
   const latest = (list: string[]) => [...new Set(list.filter(Boolean))].sort().reverse();
   const years = latest([...dues.map((d) => d.slice(0, 4)), today.slice(0, 4), pick.year]);
@@ -50,6 +58,9 @@ export function PeriodFilter({ by, setBy, pick, setPick, all }: { by: Span; setB
         {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0")).map((m) => (
           <option key={m} value={m}>{new Date(`2026-${m}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long" })}</option>
         ))}
+      </select>
+      <select value={kind} onChange={(e) => setKind(e.target.value as Kind)} className={selectCls} aria-label="Pilih jenis tugas">
+        {KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
       </select>
       {by === "week" && (
         <select value={pick.week} onChange={(e) => setPick({ ...pick, week: e.target.value })} className={selectCls} aria-label="Pilih minggu">

@@ -239,6 +239,9 @@ select t.ok(t.n('select * from public.directory()') = 0, 'a deactivated account 
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.n('select * from profiles') = 7, 'kadiv sees everyone');
+select t.ok(t.affected($$insert into storage.objects (bucket_id, name) values ('sampul', 'laporan')$$) = 1, 'kadiv stores the report cover');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('sampul', 'lain.jpg')$$, 'a cover under another name');
+select t.ok(t.affected($$update storage.objects set owner_id = auth.uid()::text where bucket_id = 'sampul'$$) = 1, 'kadiv replaces the report cover');
 select public.decide_absence((select id from absences where kind = 'dinas'), false);
 select t.ok((select status = 'ditolak' from absences where kind = 'dinas'), 'kadiv decides a kadep''s request');
 select t.ok(t.affected($$insert into absences (start_date, end_date, kind) values (app.today(), app.today(), 'cuti')$$) = 1, 'kadiv records their own leave');
@@ -537,6 +540,16 @@ select t.ok(t.n($$select * from profiles where not active and id = '00000000-000
 reset role; set request.jwt.claim.sub = :'who';
 set role authenticated;
 select t.ok(t.affected($$update profiles set active = true where id = '00000000-0000-0000-0000-0000000000a1'$$) = 1, 'kadep activates them again');
+
+-- ------------------------------------------------ report cover (PRD §12.16)
+reset role; set request.jwt.claim.sub = :'kadepA'; set role authenticated;
+select t.ok(t.n($$select * from storage.objects where bucket_id = 'sampul'$$) = 1, 'kadep reads the report cover');
+select t.ok(t.affected($$delete from storage.objects where bucket_id = 'sampul'$$) = 0, 'kadep cannot remove the cover');
+select t.ok(t.affected($$update storage.objects set owner_id = auth.uid()::text where bucket_id = 'sampul'$$) = 0, 'kadep cannot replace the cover');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('sampul', 'laporan')$$, 'kadep stores a cover');
+reset role; set request.jwt.claim.sub = :'staffA1'; set role authenticated;
+select t.ok(t.n($$select * from storage.objects where bucket_id = 'sampul'$$) = 0, 'staff do not see the report cover');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('sampul', 'laporan')$$, 'staff store a cover');
 
 -- ------------------------------------------------ anonymous visitor
 reset role; set request.jwt.claim.sub = '';

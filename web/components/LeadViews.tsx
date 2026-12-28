@@ -14,6 +14,7 @@ import { PlanSelect, PlansPanel } from "./Plans";
 import { CheckpointChip, CheckpointFields, Checkpoints, readySteps, type Step, TaskJustification } from "./Checkpoints";
 import { Timeline } from "./Timeline";
 import { WorkRecap } from "./WorkRecap";
+import { MonthlyReport } from "./MonthlyReport";
 import { AbsenceCard, AbsenceRequests, HolidayCalendar } from "./DaysOff";
 
 type Props = { store: Store; viewer: Person; go: (v: View) => void };
@@ -444,19 +445,27 @@ export function TeamReports({ store, viewer }: Props) {
 
   const reported = new Set(team.filter((p) => reportLines(p.id, date, store).length).map((p) => p.id));
   const done = team.filter((p) => reported.has(p.id)).length;
-  const from = addDays(today, -29);
+  // The cards stand as of the chosen day: its updates, and the 30 days up to it.
+  const from = addDays(date, -29);
+  const upTo = store.activity.filter((u) => u.date <= date);
   return (
     <>
       <PageHeader title="Laporan Tim" desc={`${done} dari ${team.length} anggota update pada ${fmtDate(date)} · klik kartu untuk detail`}>
-        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className={`${inputCls} sm:w-44`} aria-label="Tanggal laporan" />
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="text-xs font-medium text-slate-700">
+            Kartu per tanggal
+            <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className={`${inputCls} mt-1 sm:w-44`} />
+          </label>
+          <MonthlyReport store={store} viewer={viewer} />
+        </div>
       </PageHeader>
       {team.length === 0 ? (
         <Empty>Belum ada anggota.</Empty>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {team.map((p) => {
-            const k = kpi(p.id, store.tasks, store.activity, from, today, store.checkpoints);
-            const last = lastUpdateOf(p.id, store.tasks, store.activity);
+            const k = kpi(p.id, store.tasks, upTo, from, date, store.checkpoints);
+            const last = lastUpdateOf(p.id, store.tasks, upTo);
             const off = dayOff(p.id, date, store.off);
             const dept = store.departments.find((d) => d.id === p.department_id)?.name;
             return (
@@ -470,7 +479,9 @@ export function TeamReports({ store, viewer }: Props) {
                 <div className="mt-3 text-lg font-semibold text-blue-950">{p.name}</div>
                 <div className="text-xs text-slate-700">{p.title}{dept ? ` · ${dept}` : ""}</div>
                 <div className="mt-3 flex flex-wrap justify-center gap-1">
-                  {reported.has(p.id) ? <Chip tone="green">Update {date === today ? "hari ini" : fmtDate(date)}</Chip> : <Chip tone="gray">{last ? `Update terakhir ${fmtDate(last)}` : "Belum ada update"}</Chip>}
+                  {reported.has(p.id) ? <Chip tone="green">Update {date === today ? "hari ini" : fmtDate(date)}</Chip>
+                    : date !== today ? <Chip tone="gray">Tidak ada update {fmtDate(date)}</Chip>
+                    : <Chip tone="gray">{last ? `Update terakhir ${fmtDate(last)}` : "Belum ada update"}</Chip>}
                   {off && off !== "Akhir pekan" && <Chip tone="gray">{off}</Chip>}
                   {k.overdue > 0 && <Chip tone="red">{k.overdue} lewat tenggat</Chip>}
                 </div>
@@ -484,7 +495,7 @@ export function TeamReports({ store, viewer }: Props) {
           })}
         </div>
       )}
-      <p className="mt-4 text-xs text-slate-700">Angka di kartu: 30 hari terakhir, dihitung dari data tugas dan update (bukan AI).</p>
+      <p className="mt-4 text-xs text-slate-700">Angka di kartu: 30 hari sampai {date === today ? "hari ini" : fmtDate(date)}, dihitung dari data tugas dan update (bukan AI).</p>
     </>
   );
 }

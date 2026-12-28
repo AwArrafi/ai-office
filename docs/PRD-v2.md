@@ -1,7 +1,7 @@
 # AI OFFICE
 ## Product Requirements Document (PRD) — v2.0
 
-**Versi:** 2.7 (v2.7 23 Desember 2026: RKA sebagai tugas inti & ruangan departemen §12.15, riwayat per update §12.12, tugas per bulan/minggu §12.5, perbaikan celah KPI & tanggal §12.4 dan §12.15; v2.6 14 Desember 2026: target & checkpoint jadi, lihat §12.3; v2.5 14 Desember 2026: lampiran file, lihat §12.13; v2.4 12 Desember 2026: update progres tidak wajib harian, fokus tenggat, lihat §12.12; v2.3 11 Desember 2026: fokus KPI, lihat §12; v2.0 disetujui user 3 Desember 2026; v2.1 3 Desember 2026: AI pindah ke cloud lewat OpenRouter, tugas multi-hari dengan laporan harian per tugas; v2.2 7 Desember 2026: hierarki dikoreksi user, Divisi (Kadiv) di atas Departemen (Kadep))
+**Versi:** 2.8 (v2.8 28 Desember 2026: laporan bulanan Word §12.16; v2.7 23 Desember 2026: RKA sebagai tugas inti & ruangan departemen §12.15, riwayat per update §12.12, tugas per bulan/minggu §12.5, perbaikan celah KPI & tanggal §12.4 dan §12.15; v2.6 14 Desember 2026: target & checkpoint jadi, lihat §12.3; v2.5 14 Desember 2026: lampiran file, lihat §12.13; v2.4 12 Desember 2026: update progres tidak wajib harian, fokus tenggat, lihat §12.12; v2.3 11 Desember 2026: fokus KPI, lihat §12; v2.0 disetujui user 3 Desember 2026; v2.1 3 Desember 2026: AI pindah ke cloud lewat OpenRouter, tugas multi-hari dengan laporan harian per tugas; v2.2 7 Desember 2026: hierarki dikoreksi user, Divisi (Kadiv) di atas Departemen (Kadep))
 **Tanggal:** 3 Desember 2026
 **Jenis produk:** Aplikasi pencatatan & rekap kerja tim dengan asisten AI
 **Menggantikan:** PRD v1.0 (`docs/PRD.md`, kantor multi-agent pribadi) — v1.0 disimpan sebagai arsip
@@ -206,10 +206,12 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Bisa dilihat **per anggota** (baris per orang, tugasnya di dalam) atau **per target** (progres target = gabungan tugasnya).
 - Klik tugas → detail: checkpoint, riwayat laporan, lampiran, tenggat.
 - **Dikelompokkan per bulan atau per minggu** [DECIDED 23 Des 2026] menurut **tenggat** tugas (minggu = Senin–Minggu), periode terbaru di atas, "Tanpa tenggat" paling bawah. Judul periode memuat jumlah selesai dan lewat tenggat (dari semua status, mengikuti filter anggota). Periode berjalan dan yang punya tugas lewat tenggat langsung terbuka; sisanya dibuka dengan klik. Ada pilihan **tahun, bulan, dan minggu** (minggu hanya di "Per minggu"), masing-masing dengan "Semua"; tugas tanpa tenggat hanya tampil saat semuanya "Semua". **Tugas Saya** (staff) memakai kelompok yang sama; di tab Aktif semua periode terbuka dan tenggat terdekat di atas, supaya pekerjaan mendesak tidak tersembunyi.
+- **Filter jenis tugas** [DECIDED 28 Des 2026], di Tugas Tim dan Tugas Saya: semua jenis, tugas RKA, tugas sampingan, atau tugas lain dari pimpinan di luar RKA.
 
 ## 12.6 Laporan Tim jadi galeri kartu anggota
 - Grid **kartu ala ID card**: foto/inisial, nama, jabatan, departemen, jumlah tugas aktif, status hari ini (sudah/belum lapor), dan 2–3 angka singkat (tepat waktu %, kedisiplinan lapor %).
 - Klik kartu → **halaman anggota** dengan tab: **Hari ini**, **Mingguan**, **Bulanan**, **Per tugas**, **KPI**. Tombol Rekap AI ada di halaman ini.
+- **Kartu per tanggal** [DECIDED 28 Des 2026]: tanggal yang dipilih mengubah kartu, yaitu status update hari itu ("Update …" atau "Tidak ada update …") dan angka 30 hari sampai tanggal itu. Jumlah tugas aktif tetap kondisi sekarang.
 - Foto profil butuh penyimpanan file (Supabase Storage) [OPEN]; sementara pakai inisial berwarna atau wajah figur 3D.
 
 ## 12.7 Tambahan data
@@ -291,3 +293,14 @@ Target (tahunan / bulanan, dibuat Kadiv/Kadep, opsional)
 - Form tugas punya pilihan RKA (opsional, "Di luar RKA" boleh); isinya hanya RKA departemen anggota itu.
 - **Halaman Kantor penuh** [DECIDED 17 Des 2026]: 3D memenuhi halaman. Panel kanan hanya muncul saat karyawan diklik; klik ruangan (lantai atau tombolnya) membuka pop up besar berisi RKA dan tugas anggotanya.
 - **Import RKA** [DECIDED 17 Des 2026]: dari file RKA kantor (.xlsx), sheet "Kertas Kerja", kolom Uraian Kegiatan. Satu kegiatan = satu acuan; bulan yang berisi anggaran jadi jadwal RKA dan ditulis di rincian. Departemen dipilih pimpinan per baris sebelum disimpan. File hanya dibaca di browser; nilai rupiah tidak disimpan. Kegiatan berjudul sama di tahun yang sama tidak diimpor ulang.
+
+## 12.16 Laporan bulanan Word [DECIDED 28 Des 2026, tahap 1 tanpa AI]
+
+Pimpinan mengunduh laporan bulanan divisi sebagai file Word (.docx) yang bisa diedit, mengikuti bentuk laporan bulanan kantor. Tahap 1 disusun seluruhnya dari data oleh kode, tanpa AI.
+
+- **Tempat:** halaman Laporan Tim, pilih bulan dan tahun, lalu **Unduh Word**. Kadiv mendapat semua departemen; Kadep hanya departemen yang ia pimpin (mengikuti hak akses data).
+- **Isi dari data:** memo internal mengikuti template kantor (tabel Nomor/Tanggal/Dari/Kepada/Perihal, isi dan tanda tangan di dalam tabel, tembusan, kotak paraf per Kepala Departemen untuk memo Kadiv; nomor urut memo diisi manual; memo Kadep ditujukan ke Kepala Divisi), lalu per departemen: RKA yang dikerjakan pada bulan itu (status, progres per akhir bulan, jadwal RKA, tabel tugas, catatan update dan kendala bulan itu), kegiatan di luar RKA, dan rekap jumlah tugas selesai per bulan sejak Januari dibanding bulan sebelumnya. Teks tetap memo (nama perusahaan, memo dasar, tembusan) ada di `OFFICE` pada `web/lib/monthly.ts`.
+- **Sampul:** Kadiv menyimpan satu **sampul tetap** (PNG/JPG maks 10 MB) di bucket privat Supabase `sampul` (Kadiv & Kadep bisa membaca, hanya Kadiv yang mengganti; staff tidak melihat). Saat unduh, baris bulan di sampul ditimpa pita terang bertuliskan bulan laporan (posisi disesuaikan dengan desain sampul 2026; tahun di gambar tidak diganti, jadi sampul diganti tiap tahun). Pimpinan juga bisa memilih gambar lain untuk sekali unduh (dipakai apa adanya, tidak disimpan). Sampul satu halaman penuh di antara memo dan laporan. Nomor halaman laporan mulai dari 1; memo dan sampul tanpa header/footer. Logo kop surat di memo belum ikut [OPEN].
+- **Diisi manual di Word:** anggaran dan prognosa, pemakaian fotokopi, dokumentasi foto. Bagian ini muncul sebagai judul dengan teks penanda kuning. Nilai rupiah tetap tidak disimpan di aplikasi.
+- File dibuat di browser, tidak disimpan di server. Tanpa library baru (memakai pembuat zip dari SheetJS yang sudah ada).
+- **Tahap 2 [OPEN]:** paragraf ringkasan per kegiatan ditulis AI dari catatan update, ditandai buatan AI.

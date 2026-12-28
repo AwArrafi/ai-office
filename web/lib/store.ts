@@ -197,6 +197,12 @@ export function useStore() {
     // Short-lived link, made only when someone clicks; the bucket itself is private.
     // The file itself for the in-app preview (RLS decides; nothing is saved to the user's disk).
     fileBlob: async (path: string) => (await supabase.storage.from("lampiran").download(path)).data ?? null,
+    // The standing cover of the monthly report; RLS lets leaders read it and only the Kadiv replace it.
+    reportCover: async () => (await supabase.storage.from("sampul").download("laporan")).data ?? null,
+    saveReportCover: async (file: File) => {
+      const { error } = await supabase.storage.from("sampul").upload("laporan", file, { contentType: file.type, upsert: true });
+      return error ? friendly(error) : null;
+    },
     fileUrl: async (path: string) => (await supabase.storage.from("lampiran").createSignedUrl(path, 60, { download: true })).data?.signedUrl ?? null,
     removeLink: async (l: TaskLink) => {
       if (l.file_path) {
